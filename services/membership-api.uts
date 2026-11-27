@@ -1,0 +1,213 @@
+// 会员中心真实接口：会员状态、套餐、购买/续费与购买记录。
+// 路径常量集中在本文件；接口按 OpenAPI 2026-11-27 版实现。
+import {
+  MembershipBenefitData,
+  MembershipPaymentData,
+  MembershipPeriodData,
+  MembershipPlanData,
+  MembershipPlanListResult,
+  MembershipPurchaseData,
+  MembershipPurchaseListResult,
+  MembershipPurchaseResult,
+  MembershipSummaryData,
+  MembershipSummaryResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function listItems(data: any, key: string): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  const value = data[key]
+  return value != null ? value : data['items']
+}
+
+export const MEMBERSHIP_PATH = '/membership/'
+export const MEMBERSHIP_PLANS_PATH = '/membership/plans/'
+export const MEMBERSHIP_PURCHASES_PATH = '/membership/purchases/'
+
+function mapPeriod(data: any): MembershipPeriodData | null {
+  if (data == null) {
+    return null
+  }
+  return {
+    periodNo: stringValue(data, 'period_no'),
+    purchaseNo: stringValue(data, 'purchase_no'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text'),
+    startsAt: stringValue(data, 'starts_at'),
+    endsAt: stringValue(data, 'ends_at')
+  }
+}
+
+function mapBenefit(data: any): MembershipBenefitData {
+  return {
+    grantNo: stringValue(data, 'grant_no'),
+    code: stringValue(data, 'code'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text')
+  }
+}
+
+function mapPlan(data: any): MembershipPlanData {
+  return {
+    planNo: stringValue(data, 'plan_no'),
+    code: stringValue(data, 'code'),
+    name: stringValue(data, 'name'),
+    description: stringValue(data, 'description'),
+    durationDays: numberValue(data, 'duration_days'),
+    currency: stringValue(data, 'currency'),
+    priceAmountMinor: numberValue(data, 'price_amount_minor'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text'),
+    sortOrder: numberValue(data, 'sort_order')
+  }
+}
+
+function mapPayment(data: any): MembershipPaymentData | null {
+  if (data == null) {
+    return null
+  }
+  return {
+    paymentNo: stringValue(data, 'payment_no'),
+    paymentMethod: stringValue(data, 'payment_method'),
+    paymentMethodText: stringValue(data, 'payment_method_text'),
+    currency: stringValue(data, 'currency'),
+    amountMinor: numberValue(data, 'amount_minor'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text'),
+    clientPayload: data['client_payload']
+  }
+}
+
+function mapPurchase(data: any): MembershipPurchaseData {
+  const plan = data['plan']
+  return {
+    purchaseNo: stringValue(data, 'purchase_no'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text'),
+    planCode: stringValue(plan, 'code'),
+    planName: stringValue(plan, 'name'),
+    currency: stringValue(data, 'currency'),
+    amountMinor: numberValue(data, 'amount_minor'),
+    paidAt: stringValue(data, 'paid_at')
+  }
+}
+
+// 查询我的会员状态（是否会员、套餐快照、有效期、权益）
+export function getMembershipSummary(): Promise<MembershipSummaryResult> {
+  return requestGet(MEMBERSHIP_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'MEMBERSHIP_SUMMARY_FAILED', message: businessMessage(result), summary: null }
+      }
+      const data = payload(result.body)
+      const plan = data['plan']
+      const benefitSource = listItems(data, 'benefits')
+      const benefits: MembershipBenefitData[] = []
+      if (benefitSource != null) {
+        for (let i = 0; i < benefitSource.length; i++) {
+          benefits.push(mapBenefit(benefitSource[i]))
+        }
+      }
+      return {
+        ok: true,
+        code: 'MEMBERSHIP_SUMMARY_LOADED',
+        message: '会员状态已加载',
+        summary: {
+          isMember: data['is_member'] == true,
+          planCode: stringValue(plan, 'code'),
+          planName: stringValue(plan, 'name'),
+          period: mapPeriod(data['period']),
+          benefits: benefits
+        }
+      }
+    } catch (error) {
+      return { ok: false, code: 'MEMBERSHIP_SUMMARY_PARSE_FAILED', message: '会员状态解析失败', summary: null }
+    }
+  })
+}
+
+// 查询可购买会员套餐
+export function listMembershipPlans(): Promise<MembershipPlanListResult> {
+  return requestGet(MEMBERSHIP_PLANS_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'MEMBERSHIP_PLANS_FAILED', message: businessMessage(result), items: [] }
+      }
+      const source = listItems(payload(result.body), 'items')
+      const items: MembershipPlanData[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapPlan(source[i]))
+        }
+      }
+      return { ok: true, code: 'MEMBERSHIP_PLANS_LOADED', message: '套餐已加载', items: items }
+    } catch (error) {
+      return { ok: false, code: 'MEMBERSHIP_PLANS_PARSE_FAILED', message: '套餐解析失败', items: [] }
+    }
+  })
+}
+
+// 购买或续费会员（BALANCE 直接成功；WECHAT_APP/ALIPAY_APP 返回原生支付参数）
+export function createMembershipPurchase(planCode: string, paymentMethod: string, idempotencyKey: string): Promise<MembershipPurchaseResult> {
+  return requestPost(MEMBERSHIP_PURCHASES_PATH, {
+    plan_code: planCode,
+    payment_method: paymentMethod
+  }, idempotencyKey, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'MEMBERSHIP_PURCHASE_FAILED', message: businessMessage(result), purchase: null, payment: null, paymentAction: 'NONE', created: false, reused: false }
+      }
+      const data = payload(result.body)
+      return {
+        ok: true,
+        code: 'MEMBERSHIP_PURCHASE_CREATED',
+        message: '购买请求已创建',
+        purchase: mapPurchase(data['purchase']),
+        payment: mapPayment(data['payment']),
+        paymentAction: stringValue(data, 'payment_action'),
+        created: data['created'] == true,
+        reused: data['reused'] == true
+      }
+    } catch (error) {
+      return { ok: false, code: 'MEMBERSHIP_PURCHASE_PARSE_FAILED', message: '购买结果解析失败', purchase: null, payment: null, paymentAction: 'NONE', created: false, reused: false }
+    }
+  })
+}
+
+// 购买记录
+export function listMembershipPurchases(page: number, pageSize: number): Promise<MembershipPurchaseListResult> {
+  const path = MEMBERSHIP_PURCHASES_PATH + '?page=' + page.toString() + '&page_size=' + pageSize.toString()
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'MEMBERSHIP_PURCHASES_FAILED', message: businessMessage(result), items: [], total: 0 }
+      }
+      const data = payload(result.body)
+      const source = listItems(data, 'items')
+      const items: MembershipPurchaseData[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapPurchase(source[i]))
+        }
+      }
+      return { ok: true, code: 'MEMBERSHIP_PURCHASES_LOADED', message: '购买记录已加载', items: items, total: numberValue(data, 'total') }
+    } catch (error) {
+      return { ok: false, code: 'MEMBERSHIP_PURCHASES_PARSE_FAILED', message: '购买记录解析失败', items: [], total: 0 }
+    }
+  })
+}

@@ -4,6 +4,8 @@ export function getFavoriteItems(category: string): Array<FavoriteItem> {
   const all: Array<FavoriteItem> = [
     {
       id: 'favorite-001',
+      targetType: 'PROVIDER',
+      targetId: 'provider-001',
       providerId: 'provider-001',
       providerName: '阿哲',
       avatar: '/static/avatars/achuan.png',
@@ -13,10 +15,14 @@ export function getFavoriteItems(category: string): Array<FavoriteItem> {
       serviceTitle: '台球助教 · 新手体验',
       price: '¥68/小时',
       duration: '',
-      distance: '1.2 km'
+      distance: '1.2 km',
+      coverImage: '/static/content/billiards.png',
+      description: '耐心细致，新手友好。'
     },
     {
       id: 'favorite-002',
+      targetType: 'PROVIDER',
+      targetId: 'provider-002',
       providerId: 'provider-002',
       providerName: '小禾',
       avatar: '/static/avatars/qinghe.png',
@@ -26,10 +32,14 @@ export function getFavoriteItems(category: string): Array<FavoriteItem> {
       serviceTitle: '咖啡陪伴 · 轻松交流',
       price: '¥59/小时',
       duration: '',
-      distance: '2.4 km'
+      distance: '2.4 km',
+      coverImage: '/static/content/coffee.png',
+      description: '轻松交流，舒适陪伴。'
     },
     {
       id: 'favorite-003',
+      targetType: 'PROVIDER',
+      targetId: 'provider-003',
       providerId: 'provider-003',
       providerName: '林川',
       avatar: '/static/avatars/linxiao.png',
@@ -39,7 +49,9 @@ export function getFavoriteItems(category: string): Array<FavoriteItem> {
       serviceTitle: '城市漫步 · 老城慢行',
       price: '¥88/次',
       duration: '90分钟',
-      distance: '3.1 km'
+      distance: '3.1 km',
+      coverImage: '/static/content/city.png',
+      description: '城市漫步，发现身边风景。'
     }
   ]
 

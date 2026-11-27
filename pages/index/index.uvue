@@ -2,18 +2,25 @@
 	<view class="page">
 		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
 		<view class="page-content">
+		<view v-if="loadingFeed && allFeed.length == 0" class="skeleton-mask">
+		<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
+		<skeleton-block width="100%" height="320rpx" radius="24rpx" marginTop="28rpx"></skeleton-block>
+		<skeleton-block width="100%" height="220rpx" radius="24rpx" marginTop="24rpx"></skeleton-block>
+		<skeleton-block width="420rpx" height="36rpx" marginTop="28rpx"></skeleton-block>
+		</view>
 		<view class="topbar">
-			<view class="city">
-				<text class="city-label">当前城市</text>
-				<text class="city-name">泸州 ▾</text>
+			<view class="city-switch">
+				<image class="city-location-icon" src="/static/ui/icon-location-city.png" mode="aspectFit"></image>
+				<text class="city-name">泸州</text>
+				<image class="city-arrow-icon" src="/static/ui/icon-chevron-down.png" mode="aspectFit"></image>
 			</view>
 			<view class="search" @click="openSearch">
-				<text class="search-icon">⌕</text>
+				<image class="ui-icon" src="/static/ui/icon-search.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="search-placeholder">搜索服务者、服务项目</text>
 			</view>
 			<view class="message-button" @click="accountAction('chat', 'message-center')">
-				<text class="message-icon">✉</text>
-				<view class="message-dot"></view>
+				<image class="message-icon" src="/static/ui/icon-message.png" mode="aspectFit"></image>
+				<view v-if="hasUnread" class="message-dot"></view>
 			</view>
 		</view>
 
@@ -50,11 +57,11 @@
 		</view>
 
 		<view v-for="item in filteredFeed" :key="item.id" class="feed-card">
-			<view class="cover" @click="openProvider(item.providerId)">
-				<image class="cover-main-image" :src="coverImageAt(item, 0)" mode="aspectFill"></image>
+			<view class="cover" @click="openProvider(item.providerId, item.distance, item.categoryName, item.verified)">
+				<image class="cover-main-image" :src="coverImageAt(item, 0)" mode="aspectFill" @error="onCoverError(item, 0)"></image>
 				<view class="cover-side">
-					<image class="cover-side-image" :src="coverImageAt(item, 1)" mode="aspectFill"></image>
-					<image class="cover-side-image cover-side-image-last" :src="coverImageAt(item, 2)" mode="aspectFill"></image>
+					<image class="cover-side-image" :src="coverImageAt(item, 1)" mode="aspectFill" @error="onCoverError(item, 1)"></image>
+					<image class="cover-side-image cover-side-image-last" :src="coverImageAt(item, 2)" mode="aspectFill" @error="onCoverError(item, 2)"></image>
 					<view v-if="item.coverImages.length > 3" class="cover-more">
 						<text class="cover-more-text">+{{ item.coverImages.length - 3 }}</text>
 					</view>
@@ -92,15 +99,15 @@
 				</view>
 
 				<view class="action-row">
-					<view class="action-button ghost" @click="accountAction('favorite', item.providerId)">
-						<text class="action-icon">♡</text>
-						<text class="action-text">收藏</text>
+					<view class="action-button ghost" @click="toggleCardFavorite(item)">
+						<image class="action-heart-image" :src="item.favorited ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
+						<text class="action-text">{{ item.favorited ? '已收藏' : '收藏' }}</text>
 					</view>
-					<view class="action-button ghost" @click="accountAction('chat', item.providerId)">
-						<text class="action-icon">◌</text>
+					<view class="action-button ghost" @click="openProviderChat(item)">
+						<image class="action-chat-icon" src="/static/ui/icon-chat.png" mode="aspectFit"></image>
 						<text class="action-text">私信</text>
 					</view>
-					<view class="action-button primary" @click="openProvider(item.providerId)">
+					<view class="action-button primary" @click="openProvider(item.providerId, item.distance, item.categoryName, item.verified)">
 						<text class="action-text white">立即预约</text>
 					</view>
 				</view>
@@ -117,16 +124,25 @@
 </template>
 
 <script setup lang="uts">
+	import SkeletonBlock from '../../components/skeleton-block.uvue'
 	import StatusPill from '../../components/status-pill.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
 	import {
+		addChatSocketListener,
+		getChatConversationList,
+		getHomeCacheData,
 		getHomeFeedPage,
+		getProviderChatConversation,
 		getServiceCategoryOptions,
-		performAccountAction
+		performAccountAction,
+		removeChatSocketListener,
+		saveHomeCacheData,
+		setFavoriteTarget
 	} from '../../services/service-container.uts'
-	import type { HomeFeedItem, ProviderOptionItem } from '../../types/models.uts'
+	import type { FavoriteActionResult, HomeFeedItem, ProviderOptionItem, ChatConversationListResult, ChatConversationResult, ChatSocketEvent, HomeCacheData } from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
 	import { openLogin } from '../../router/route-guard.uts'
+	import { isAgreementAccepted } from '../../services/agreement-config.uts'
 
 	// 分类 Tab 由服务类目接口动态加载，不再使用本地 Mock 标签。
 	const categories = ref<string[]>(['全部'])
@@ -137,6 +153,9 @@
 	const nextCursor = ref('')
 	const cityCode = ref('LZ')
 	const loadingFeed = ref(false)
+	const feedLatitude = ref(0)
+	const feedLongitude = ref(0)
+	const hasUnread = ref(false)
 
 	function categoryCodeForLabel(label: string): string {
 		if (label == '全部') {
@@ -156,12 +175,29 @@
 		filteredFeed.value = items
 	}
 
+	function requestHomeLocation(callback: () => void) {
+		uni.getLocation({
+			type: 'gcj02',
+			success: (result) => {
+				feedLatitude.value = result.latitude
+				feedLongitude.value = result.longitude
+				callback()
+			},
+			fail: () => {
+				feedLatitude.value = 0
+				feedLongitude.value = 0
+				callback()
+			}
+		})
+	}
+
 	function refreshFeed() {
 		if (loadingFeed.value) {
 			return
 		}
 		loadingFeed.value = true
-		getServiceCategoryOptions().then((optionResult) => {
+		requestHomeLocation(() => {
+			getServiceCategoryOptions().then((optionResult) => {
 			if (optionResult.ok) {
 				categoryOptions.value = optionResult.items
 				// 用接口返回的类目名称生成 Tab，选择时再映射回 category_code 请求。
@@ -174,20 +210,23 @@
 				}
 				categories.value = labels
 			}
-			return getHomeFeedPage(categoryCodeForLabel(selectedCategory.value), cityCode.value, '', 10, 'RECOMMENDED', categoryOptions.value)
+			return getHomeFeedPage(categoryCodeForLabel(selectedCategory.value), cityCode.value, '', 10, 'RECOMMENDED', categoryOptions.value, feedLatitude.value, feedLongitude.value)
 		}).then((result) => {
 			loadingFeed.value = false
 			if (!result.ok) {
 				uni.showToast({
-					title: result.message,
+					title: allFeed.value.length > 0 ? '网络不佳，已展示缓存内容' : result.message,
 					position: 'bottom',
-					icon: 'error'
+					icon: allFeed.value.length > 0 ? 'none' : 'error'
 				})
 				return
 			}
 			allFeed.value = result.items
 			nextCursor.value = result.next
 			applyFeed(result.items)
+			// 更新本地缓存，供下次进入先渲染
+			saveHomeCacheData(categories.value, allFeed.value)
+		})
 		})
 	}
 
@@ -196,7 +235,7 @@
 			return
 		}
 		loadingFeed.value = true
-		getHomeFeedPage(categoryCodeForLabel(selectedCategory.value), cityCode.value, nextCursor.value, 20, 'RECOMMENDED', categoryOptions.value).then((result) => {
+		getHomeFeedPage(categoryCodeForLabel(selectedCategory.value), cityCode.value, nextCursor.value, 20, 'RECOMMENDED', categoryOptions.value, feedLatitude.value, feedLongitude.value).then((result) => {
 			loadingFeed.value = false
 			if (!result.ok) {
 				return
@@ -214,8 +253,38 @@
 		})
 	}
 
+	// 只有存在未读消息时才显示红点
+	function refreshUnreadDot() {
+		if (!sessionState.loggedIn) {
+			hasUnread.value = false
+			return
+		}
+		getChatConversationList('', 50).then((result: ChatConversationListResult) => {
+			if (!result.ok) {
+				return
+			}
+			let unread = 0
+			for (let i = 0; i < result.items.length; i++) {
+				unread = unread + result.items[i].unreadCount
+			}
+			hasUnread.value = unread > 0
+		})
+	}
+
+	function onSocketEvent(event: ChatSocketEvent) {
+		if (event.kind == 'message.created' || event.kind == 'read.updated') {
+			refreshUnreadDot()
+		}
+	}
+
 	onShow(() => {
 		refreshFeed()
+		addChatSocketListener(onSocketEvent)
+		refreshUnreadDot()
+	})
+
+	onHide(() => {
+		removeChatSocketListener(onSocketEvent)
 	})
 
 	onReachBottom(() => {
@@ -223,6 +292,25 @@
 	})
 
 	onLoad((options) => {
+		if (!isAgreementAccepted()) {
+			uni.reLaunch({
+				url: '/pages/agreement/entry'
+			})
+			return
+		}
+		// 缓存优先：先渲染上次的内容，接口返回后再覆盖
+		const cached = getHomeCacheData()
+		if (cached != null && cached.items.length > 0) {
+			const labels: string[] = []
+			for (let i = 0; i < cached.labels.length; i++) {
+				labels.push(cached.labels[i])
+			}
+			if (labels.length > 0) {
+				categories.value = labels
+			}
+			allFeed.value = cached.items
+			applyFeed(cached.items)
+		}
 		const action = options['resumeAction'] as string
 		if (action != null && action.length > 0) {
 			let message = '登录成功，可继续原操作'
@@ -241,6 +329,76 @@
 		}
 	})
 
+	// 显式构造新对象，确保收藏状态/封面变更触发渲染（同引用赋值不刷新）
+	function feedItemCopy(current: HomeFeedItem, favorited: boolean, coverImages: string[]): HomeFeedItem {
+		return {
+			id: current.id,
+			providerId: current.providerId,
+			providerName: current.providerName,
+			providerAvatar: current.providerAvatar,
+			headline: current.headline,
+			description: current.description,
+			categoryName: current.categoryName,
+			age: current.age,
+			distance: current.distance,
+			serviceName: current.serviceName,
+			price: current.price,
+			online: current.online,
+			verified: current.verified,
+			favorited: favorited,
+			coverLabel: current.coverLabel,
+			coverImages: coverImages
+		}
+	}
+
+	// 首页卡片收藏状态联动：按后端返回的 is_favorited 更新，不本地猜状态
+	function toggleCardFavorite(item: HomeFeedItem) {
+		if (!sessionState.loggedIn) {
+			openLogin('favorite', '/pages/index/index', item.providerId)
+			return
+		}
+		const next = !item.favorited
+		setFavoriteTarget('PROVIDER', item.providerId, next).then((result: FavoriteActionResult) => {
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'none'
+			})
+			if (!result.ok) {
+				return
+			}
+			const all: HomeFeedItem[] = []
+			for (let i = 0; i < allFeed.value.length; i++) {
+				const current = allFeed.value[i]
+				all.push(current.id == item.id ? feedItemCopy(current, result.isFavorited, current.coverImages) : current)
+			}
+			allFeed.value = all
+			applyFeed(all)
+		})
+	}
+
+	// 缓存里的图片是临时签名链接，失效时清空该链接走占位图兜底
+	function onCoverError(item: HomeFeedItem, index: number) {
+		if (index >= item.coverImages.length || item.coverImages[index].length == 0) {
+			return
+		}
+		const next: HomeFeedItem[] = []
+		for (let i = 0; i < allFeed.value.length; i++) {
+			const current = allFeed.value[i]
+			if (current.id != item.id) {
+				next.push(current)
+				continue
+			}
+			const covers: string[] = []
+			for (let j = 0; j < current.coverImages.length; j++) {
+				covers.push(j == index ? '' : current.coverImages[j])
+			}
+			next.push(feedItemCopy(current, current.favorited, covers))
+		}
+		allFeed.value = next
+		applyFeed(next)
+	}
+
 	function coverImageAt(item: HomeFeedItem, index: number): string {
 		if (index < item.coverImages.length && item.coverImages[index].length > 0) {
 			return item.coverImages[index]
@@ -254,9 +412,9 @@
 		refreshFeed()
 	}
 
-	function openProvider(providerId: string) {
+	function openProvider(providerId: string, distance: string, categoryName: string, verified: boolean) {
 		uni.navigateTo({
-			url: '/pages/provider/detail?providerId=' + encodeURIComponent(providerId)
+			url: '/pages/provider/detail?providerId=' + encodeURIComponent(providerId) + '&verified=' + (verified ? '1' : '0') + '&distance=' + encodeURIComponent(distance) + '&categoryName=' + encodeURIComponent(categoryName)
 		})
 	}
 
@@ -266,9 +424,46 @@
 		})
 	}
 
+	function openProviderChat(item: HomeFeedItem) {
+		if (!sessionState.loggedIn) {
+			openLogin('chat', '/pages/index/index', item.providerId)
+			return
+		}
+		getProviderChatConversation(item.providerId).then((result: ChatConversationResult) => {
+			if (!result.ok || result.conversation == null) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const conversation = result.conversation
+			uni.navigateTo({
+				url: '/pages/chat/detail?conversationId=' + encodeURIComponent(conversation.conversationId) + '&orderNo=' + encodeURIComponent(conversation.orderNo) + '&peerName=' + encodeURIComponent(item.providerName) + '&peerAvatar=' + encodeURIComponent(item.providerAvatar)
+			})
+		})
+	}
+
 	function accountAction(action: string, targetId: string) {
 		if (!sessionState.loggedIn) {
 			openLogin(action, '/pages/index/index', targetId)
+			return
+		}
+		if (action == 'chat' && targetId == 'message-center') {
+			uni.switchTab({
+				url: '/pages/messages/messages'
+			})
+			return
+		}
+		if (action == 'favorite') {
+			setFavoriteTarget('PROVIDER', targetId, true).then((result: FavoriteActionResult) => {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: result.ok ? 'success' : 'none'
+				})
+			})
 			return
 		}
 		const result = performAccountAction(action, targetId)
@@ -303,20 +498,35 @@
 		background-color: $facetof-color-background;
 	}
 
-	.city {
-		width: 72px;
+	.city-switch {
+		// width: 108px;
+		height: 38px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		padding: 0 10px;
+		background-color: #EAFBFB;
+		border: 1px solid #C8F4F2;
+		margin-right: 20rpx;
+		border-radius: 999px;
 	}
 
-	.city-label {
-		font-size: 10px;
-		color: $facetof-color-secondary-text;
+	.city-location-icon {
+		width: 18px;
+		height: 18px;
+		margin-right: 5px;
 	}
 
 	.city-name {
-		margin-top: 2px;
 		font-size: 15px;
-		font-weight: 600;
-		color: $facetof-color-ink;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.city-arrow-icon {
+		width: 10px;
+		height: 7px;
+		margin-left: 5px;
 	}
 
 	.search {
@@ -350,8 +560,8 @@
 	}
 
 	.message-icon {
-		font-size: 22px;
-		color: $facetof-color-ink;
+		width: 22px;
+		height: 22px;
 	}
 
 	.message-dot {
@@ -643,6 +853,18 @@
 		color: $facetof-color-primary;
 	}
 
+	.action-chat-icon {
+		width: 18px;
+		height: 18px;
+		margin-right: 4px;
+	}
+
+	.action-heart-image {
+		width: 16px;
+		height: 16px;
+		margin-right: 4px;
+	}
+
 	.action-text {
 		font-size: 12px;
 		color: $facetof-color-primary;
@@ -685,4 +907,15 @@
 		color: #B5AAA5;
 	}
 
+
+	.skeleton-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		padding: 200rpx 40rpx;
+		flex-direction: column;
+		background-color: #FFF7F3;
+	}
 </style>

@@ -1,6 +1,12 @@
 <template>
 	<scroll-view class="page" direction="vertical" :show-scrollbar="false">
 		<view class="page-content">
+		<view v-if="loadingResults && results.length == 0" class="skeleton-mask">
+		<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
+		<skeleton-block width="100%" height="320rpx" radius="24rpx" marginTop="28rpx"></skeleton-block>
+		<skeleton-block width="100%" height="220rpx" radius="24rpx" marginTop="24rpx"></skeleton-block>
+		<skeleton-block width="420rpx" height="36rpx" marginTop="28rpx"></skeleton-block>
+		</view>
 			<view class="search-header">
 				<view class="back-button" @click="goBack">
 					<image class="back-icon" src="/static/search/back.png" mode="aspectFit"></image>
@@ -18,7 +24,8 @@
 					/>
 				</view>
 				<view class="bell-button" @click="openMessages">
-					<image class="bell-icon" src="/static/search/bell.png" mode="aspectFit"></image>
+					<image class="bell-icon" src="/static/ui/icon-message.png" mode="aspectFit"></image>
+					<view v-if="hasUnread" class="message-unread-dot"></view>
 				</view>
 			</view>
 
@@ -31,7 +38,7 @@
 
 			<view class="summary-row">
 				<text class="summary-title">为你找到合适的玩伴</text>
-				<text class="summary-meta">泸州 · {{ results.length }} 条结果</text>
+				<text class="summary-meta">共 {{ totalCount > 0 ? totalCount : results.length }} 条结果</text>
 			</view>
 
 			<segment-tabs
@@ -56,7 +63,7 @@
 								<view class="provider-name-row">
 									<text class="result-name">{{ item.providerName }}</text>
 									<view v-if="item.verified" class="verified-pill">
-										<text class="verified-text">✓ 实名认证</text>
+										<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">实名认证</text></view>
 									</view>
 								</view>
 								<text class="result-meta">{{ item.subtitle }}</text>
@@ -129,7 +136,7 @@
 							<image class="moment-cover" :src="item.coverImage" mode="aspectFill"></image>
 						</view>
 						<view class="text-action" @click="handlePrimary(item)">
-							<text class="text-action-text">{{ item.primaryAction }} ›</text>
+							<view class="text-action-row" style="flex-direction: row; align-items: center;"><text class="text-action-text">{{ item.primaryAction }}</text><image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image></view>
 						</view>
 					</view>
 
@@ -145,7 +152,7 @@
 							<text class="media-title">{{ item.title }}</text>
 							<text class="result-description">{{ item.description }}</text>
 							<view class="text-action" @click="handlePrimary(item)">
-								<text class="text-action-text">{{ item.primaryAction }} ›</text>
+								<view class="text-action-row" style="flex-direction: row; align-items: center;"><text class="text-action-text">{{ item.primaryAction }}</text><image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image></view>
 							</view>
 						</view>
 					</view>
@@ -156,9 +163,12 @@
 </template>
 
 <script setup lang="uts">
+	import SkeletonBlock from '../../components/skeleton-block.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-	import { getSearchResults } from '../../services/service-container.uts'
-	import type { SearchResultItem } from '../../types/models.uts'
+	import { addChatSocketListener, getChatConversationList, getProviderChatConversation, getSearchResultItemsData, removeChatSocketListener } from '../../services/service-container.uts'
+	import type { ChatConversationListResult, ChatConversationResult, ChatSocketEvent, SearchListResult, SearchResultItem } from '../../types/models.uts'
+	import { sessionState } from '../../state/session-state.uts'
+	import { openLogin } from '../../router/route-guard.uts'
 
 	const tabs = ['全部', '服务者', '服务', '动态', '资讯']
 	const filters = ['综合排序', '距离最近', '实名认证', '筛选']
@@ -166,6 +176,11 @@
 	const activeFilter = ref('综合排序')
 	const query = ref('')
 	const results = ref<SearchResultItem[]>([])
+	const loadingResults = ref(false)
+	const nextCursor = ref('')
+	const hasMore = ref(false)
+	const totalCount = ref(0)
+	const hasUnread = ref(false)
 
 	onLoad((options) => {
 		const value = options['query'] as string
@@ -173,6 +188,22 @@
 			query.value = decodeURIComponent(value)
 		}
 		refreshResults()
+		refreshUnreadDot()
+	})
+
+	function onSocketEvent(event: ChatSocketEvent) {
+		if (event.kind == 'message.created' || event.kind == 'read.updated') {
+			refreshUnreadDot()
+		}
+	}
+
+	onShow(() => {
+		addChatSocketListener(onSocketEvent)
+		refreshUnreadDot()
+	})
+
+	onHide(() => {
+		removeChatSocketListener(onSocketEvent)
 	})
 
 	function onQueryInput(event: InputEvent) {
@@ -180,7 +211,33 @@
 	}
 
 	function refreshResults() {
-		results.value = getSearchResults(query.value, activeTab.value)
+		if (loadingResults.value) {
+			return
+		}
+		if (query.value.trim().length == 0) {
+			results.value = []
+			return
+		}
+		loadingResults.value = true
+		getSearchResultItemsData(query.value.trim(), activeTab.value, '').then((result: SearchListResult) => {
+			loadingResults.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const items: SearchResultItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				items.push(result.items[i])
+			}
+			results.value = items
+			nextCursor.value = result.nextCursor
+			hasMore.value = result.hasMore
+			totalCount.value = result.total
+		})
 	}
 
 	function changeTab(tab: string) {
@@ -210,8 +267,27 @@
 		})
 	}
 
+	// 只有存在未读消息时才显示红点
+	function refreshUnreadDot() {
+		if (!sessionState.loggedIn) {
+			hasUnread.value = false
+			return
+		}
+		getChatConversationList('', 50).then((result: ChatConversationListResult) => {
+			if (!result.ok) {
+				return
+			}
+			let unread = 0
+			for (let i = 0; i < result.items.length; i++) {
+				unread = unread + result.items[i].unreadCount
+			}
+			hasUnread.value = unread > 0
+		})
+	}
+
 	function openMessages() {
-		uni.navigateTo({
+		// 消息页是 TabBar 页面，必须用 switchTab
+		uni.switchTab({
 			url: '/pages/messages/messages'
 		})
 	}
@@ -234,13 +310,35 @@
 
 	function handleSecondary(item: SearchResultItem) {
 		if (item.type == '服务者') {
-			openProviderDetail(item.id.replace('search-provider-', 'provider-'))
+			// 私信/聊一聊：获取共享会话后进入聊天页
+			openProviderChat(item)
 			return
 		}
 		uni.showToast({
 			title: item.secondaryAction + '将在后续阶段接入',
 			position: 'bottom',
 			icon: 'none'
+		})
+	}
+
+	function openProviderChat(item: SearchResultItem) {
+		if (!sessionState.loggedIn) {
+			openLogin('chat', '/pages/search/results', item.id)
+			return
+		}
+		getProviderChatConversation(item.id).then((result: ChatConversationResult) => {
+			if (!result.ok || result.conversation == null) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const conversation = result.conversation
+			uni.navigateTo({
+				url: '/pages/chat/detail?conversationId=' + encodeURIComponent(conversation.conversationId) + '&orderNo=' + encodeURIComponent(conversation.orderNo) + '&peerName=' + encodeURIComponent(item.providerName) + '&peerAvatar=' + encodeURIComponent(item.avatar)
+			})
 		})
 	}
 
@@ -287,7 +385,18 @@
 	}
 
 	.back-button,
+	.message-unread-dot {
+		position: absolute;
+		top: 6rpx;
+		right: 6rpx;
+		width: 16rpx;
+		height: 16rpx;
+		background-color: #FD5A6B;
+		border-radius: 8rpx;
+	}
+
 	.bell-button {
+		position: relative;
 		width: 46px;
 		height: 50px;
 		align-items: center;
@@ -703,5 +812,16 @@
 		margin-top: 8px;
 		font-size: 13px;
 		color: #8D817B;
+	}
+
+	.skeleton-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		padding: 200rpx 40rpx;
+		flex-direction: column;
+		background-color: #FFF7F3;
 	}
 </style>

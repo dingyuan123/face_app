@@ -46,7 +46,7 @@
 			<view class="upload-row">
 				<view class="avatar-preview" @click="chooseAvatar">
 					<image v-if="avatarPath.length > 0" class="avatar-image" :src="avatarPath" mode="aspectFill"></image>
-					<text v-else class="upload-plus">＋</text>
+					<image v-else class="ui-icon upload-plus" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 				</view>
 				<view class="upload-copy">
 					<text class="upload-title">上传头像</text>
@@ -60,11 +60,11 @@
 				<view v-for="(photo, index) in lifePhotoPaths" :key="photo" class="life-photo-item">
 					<image class="life-photo-image" :src="photo" mode="aspectFill"></image>
 					<view v-if="!formLocked" class="life-photo-remove" @click="removeLifePhoto(index)">
-						<text class="life-photo-remove-text">×</text>
+						<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 					</view>
 				</view>
 				<view v-if="!formLocked && lifePhotoPaths.length < 9" class="life-photo-add" @click="chooseLifePhoto">
-					<text class="upload-plus large">＋</text>
+					<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 					<text class="upload-desc">添加生活照</text>
 				</view>
 			</view>
@@ -80,7 +80,25 @@
 				@input="onBioInput"
 			></textarea>
 
-			<text class="field-label">真实姓名</text>
+			<text class="field-label">身份证照片</text>
+			<text class="field-hint">请上传身份证人像面与国徽面，照片需清晰完整</text>
+			<view class="id-card-row">
+				<view class="id-card-item" @click="chooseIdCardFront">
+					<image v-if="idCardFrontPath.length > 0" class="id-card-image" :src="idCardFrontPath" mode="aspectFill"></image>
+					<image v-else class="id-card-icon" src="/static/verification/icon-id-card-front.png" mode="aspectFit"></image>
+					<text class="id-card-text">身份证人像面</text>
+				</view>
+				<view class="id-card-item id-card-item-last" @click="chooseIdCardBack">
+					<image v-if="idCardBackPath.length > 0" class="id-card-image" :src="idCardBackPath" mode="aspectFill"></image>
+					<image v-else class="id-card-icon" src="/static/verification/icon-id-card-back.png" mode="aspectFit"></image>
+					<text class="id-card-text">身份证国徽面</text>
+				</view>
+			</view>
+
+			<view class="field-label-row">
+				<image class="field-label-icon" src="/static/verification/icon-name.png" mode="aspectFit"></image>
+				<text class="field-label">真实姓名</text>
+			</view>
 			<input
 				class="input"
 				:value="realName"
@@ -91,7 +109,10 @@
 				@input="onRealNameInput"
 			/>
 
-			<text class="field-label">身份证信息</text>
+			<view class="field-label-row">
+				<image class="field-label-icon" src="/static/verification/icon-id-number.png" mode="aspectFit"></image>
+				<text class="field-label">身份证信息</text>
+			</view>
 			<input
 				class="input"
 				type="text"
@@ -102,9 +123,35 @@
 				placeholder-class="placeholder"
 				@input="onIdCardInput"
 			/>
+			<view class="field-label-row">
+				<image class="field-label-icon" src="/static/verification/icon-name.png" mode="aspectFit"></image>
+				<text class="field-label">紧急联系人姓名</text>
+			</view>
+			<input
+				class="input"
+				:value="emergencyContactName"
+				maxlength="20"
+				:disabled="formLocked"
+				:placeholder="formLocked ? '审核期间不回显敏感信息' : '请填写紧急联系人姓名'"
+				placeholder-class="placeholder"
+				@input="onEmergencyNameInput"
+			/>
+
+			<text class="field-label">紧急联系人手机号</text>
+			<input
+				class="input"
+				type="number"
+				:value="emergencyContactPhone"
+				maxlength="11"
+				:disabled="formLocked"
+				:placeholder="formLocked ? '审核期间不回显敏感信息' : '请填写紧急联系人手机号'"
+				placeholder-class="placeholder"
+				@input="onEmergencyPhoneInput"
+			/>
+
 			<view class="privacy-note">
 				<text class="privacy-title">敏感信息说明</text>
-				<text class="privacy-text">真实姓名和身份证信息仅用于服务者资格审核。开发 Mock 仅保存脱敏摘要，不保存未提交表单或明文身份证号码。</text>
+				<text class="privacy-text">真实姓名和身份证信息仅用于服务者资格审核，平台加密保存、不对外展示。</text>
 			</view>
 
 			<view v-if="formLocked" class="review-summary">
@@ -156,6 +203,10 @@
 	const bio = ref('')
 	const realName = ref('')
 	const idCardNumber = ref('')
+	const idCardFrontPath = ref('')
+	const idCardBackPath = ref('')
+	const emergencyContactName = ref('')
+	const emergencyContactPhone = ref('')
 	const submitting = ref(false)
 	const history = ref<ProviderApplicationRecord[]>([])
 	const latest = ref<ProviderApplicationRecord | null>(null)
@@ -185,6 +236,20 @@
 	})
 
 	// 每次进入页面都从后端读取当前申请状态，避免本地状态与审核结果不一致。
+	// 本地临时路径选图标记（http 开头为接口回包地址）
+	function isLocalPick(value: string): boolean {
+		return value.length > 0 && !value.startsWith('http')
+	}
+
+	function hasLocalPick(values: string[]): boolean {
+		for (let i = 0; i < values.length; i++) {
+			if (isLocalPick(values[i])) {
+				return true
+			}
+		}
+		return false
+	}
+
 	function refreshState() {
 		getProviderApplication().then((result) => {
 			if (!result.ok) {
@@ -200,8 +265,12 @@
 			if (latest.value != null) {
 				// 展示后端允许回显的资料；真实姓名和身份证号不会由接口返回。
 				bio.value = latest.value.bio
-				avatarPath.value = latest.value.avatarAsset
-				lifePhotoPaths.value = latest.value.lifePhotoAssets
+				if (!isLocalPick(avatarPath.value)) {
+					avatarPath.value = latest.value.avatarAsset
+				}
+				if (!hasLocalPick(lifePhotoPaths.value)) {
+					lifePhotoPaths.value = latest.value.lifePhotoAssets
+				}
 				if (latest.value.status == 'rejected' || latest.value.status == 'cancelled') {
 					realName.value = latest.value.realName
 				} else {
@@ -212,12 +281,18 @@
 		})
 	}
 
+	let stateLoadedOnce = false
+
 	onShow(() => {
 		if (!sessionState.loggedIn) {
 			openLogin('provider-apply', '/pages/provider/apply', '')
 			return
 		}
-		refreshState()
+		// 资料只在首次进入加载，避免系统选图返回时触发的 onShow 清空已选图片
+		if (!stateLoadedOnce) {
+			stateLoadedOnce = true
+			refreshState()
+		}
 	})
 
 	function onBioInput(event: InputEvent) {
@@ -226,6 +301,42 @@
 
 	function onRealNameInput(event: InputEvent) {
 		realName.value = event.detail.value
+	}
+
+	function onEmergencyNameInput(event: InputEvent) {
+		emergencyContactName.value = event.detail.value
+	}
+
+	function onEmergencyPhoneInput(event: InputEvent) {
+		emergencyContactPhone.value = event.detail.value
+	}
+
+	function chooseIdCardFront() {
+		if (formLocked.value) {
+			return
+		}
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				if (result.tempFilePaths.length > 0) {
+					idCardFrontPath.value = result.tempFilePaths[0]
+				}
+			}
+		})
+	}
+
+	function chooseIdCardBack() {
+		if (formLocked.value) {
+			return
+		}
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				if (result.tempFilePaths.length > 0) {
+					idCardBackPath.value = result.tempFilePaths[0]
+				}
+			}
+		})
 	}
 
 	function onIdCardInput(event: InputEvent) {
@@ -360,7 +471,11 @@
 			lifePhotoPaths: lifePhotoPaths.value,
 			bio: bio.value,
 			realName: realName.value,
-			idCardNumber: idCardNumber.value
+			idCardNumber: idCardNumber.value,
+			idCardFrontPath: idCardFrontPath.value,
+			idCardBackPath: idCardBackPath.value,
+			emergencyContactName: emergencyContactName.value,
+			emergencyContactPhone: emergencyContactPhone.value
 		}
 		// 被拒绝或已取消的申请通过 PATCH 重新提交，携带后端版本号防止并发覆盖。
 		const request = latest.value != null && (latest.value!.status == 'rejected' || latest.value!.status == 'cancelled')
@@ -517,6 +632,55 @@
 		font-size: 18px;
 		font-weight: 600;
 		color: $facetof-color-ink;
+	}
+
+	.field-label-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.field-label-icon {
+		width: 32rpx;
+		height: 32rpx;
+		margin-right: 10rpx;
+	}
+
+	.id-card-row {
+		margin-top: 16rpx;
+		flex-direction: row;
+	}
+
+	.id-card-item {
+		flex: 1;
+		height: 210rpx;
+		margin-right: 16rpx;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF9F5;
+		border: 1rpx dashed #E8B6A8;
+		border-radius: 20rpx;
+	}
+
+	.id-card-item-last {
+		margin-right: 0;
+	}
+
+	.id-card-icon {
+		width: 150rpx;
+		height: 100rpx;
+	}
+
+	.id-card-image {
+		width: 100%;
+		height: 150rpx;
+		border-radius: 12rpx;
+	}
+
+	.id-card-text {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #B0846F;
 	}
 
 	.field-label {

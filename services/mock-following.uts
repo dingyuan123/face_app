@@ -7,21 +7,24 @@ export function getFollowingProviders(): Array<FollowingProvider> {
       name: '阿哲',
       avatar: '/static/following/avatar-zhe.png',
       serviceLabel: '台球助教',
-      online: true
+      online: true,
+      verified: true
     },
     {
       id: 'provider-002',
       name: '小禾',
       avatar: '/static/following/avatar-xiaohe.png',
       serviceLabel: '咖啡陪伴',
-      online: true
+      online: true,
+      verified: true
     },
     {
       id: 'provider-003',
       name: '林川',
       avatar: '/static/following/avatar-linchuan.png',
       serviceLabel: '城市漫步',
-      online: true
+      online: true,
+      verified: true
     }
   ]
 }

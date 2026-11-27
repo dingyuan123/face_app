@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">申请提现</text>
 					<view class="nav-placeholder"></view>
@@ -12,7 +12,7 @@
 
 				<view class="balance-card">
 					<text class="balance-label">可提现余额</text>
-					<text class="balance-value">{{ summary.withdrawableAmount }}</text>
+					<text class="balance-value">{{ summary.availableAmount }}</text>
 					<text class="balance-desc">预计 1-3 个工作日到账</text>
 				</view>
 
@@ -39,46 +39,34 @@
 				</view>
 
 				<view class="section-card">
-					<text class="section-title">到账方式</text>
-					<view class="method-list">
-						<view class="method-item" :class="selectedMethod == '银行卡' ? 'method-active' : ''" @click="selectedMethod = '银行卡'">
-							<view class="method-icon method-icon-bank">
-								<text class="method-icon-text">卡</text>
-							</view>
-							<view class="method-main">
-								<text class="method-name">银行卡</text>
-								<text class="method-desc">招商银行 · 尾号 2688</text>
-							</view>
-							<view class="radio" :class="selectedMethod == '银行卡' ? 'radio-active' : ''"></view>
+					<view class="method-head">
+						<text class="section-title">到账方式</text>
+						<text class="manage-link" @click="openPaymentMethods">管理</text>
+					</view>
+					<view v-if="methods.length == 0" class="method-empty">
+						<text class="method-empty-text">请先绑定收款方式</text>
+						<view class="bind-button" @click="openPaymentMethods">
+							<text class="bind-text">去绑定</text>
 						</view>
-						<view class="method-item" :class="selectedMethod == '支付宝' ? 'method-active' : ''" @click="selectedMethod = '支付宝'">
-							<view class="method-icon method-icon-alipay">
-								<text class="method-icon-text">支</text>
+					</view>
+					<view v-else class="method-list">
+						<view v-for="method in methods" :key="method.id" class="method-item" :class="selectedMethodId == method.id ? 'method-active' : ''" @click="selectedMethodId = method.id">
+							<view class="method-icon" :class="method.methodType == 'BANK_CARD' ? 'method-icon-bank' : (method.methodType == 'ALIPAY' ? 'method-icon-alipay' : 'method-icon-wechat')">
+								<image class="method-icon-image" :src="methodIconSrc(method.methodType)" mode="aspectFit"></image>
 							</view>
 							<view class="method-main">
-								<text class="method-name">支付宝</text>
-								<text class="method-desc">138****2688</text>
+								<text class="method-name">{{ method.methodName }}<text v-if="method.isDefault"> · 默认</text></text>
+								<text class="method-desc">{{ method.displayText.length > 0 ? method.displayText : method.accountNumberMasked }}</text>
 							</view>
-							<view class="radio" :class="selectedMethod == '支付宝' ? 'radio-active' : ''"></view>
-						</view>
-						<view class="method-item" :class="selectedMethod == '微信' ? 'method-active' : ''" @click="selectedMethod = '微信'">
-							<view class="method-icon method-icon-wechat">
-								<text class="method-icon-text">微</text>
-							</view>
-							<view class="method-main">
-								<text class="method-name">微信</text>
-								<text class="method-desc">已绑定微信账户</text>
-							</view>
-							<view class="radio" :class="selectedMethod == '微信' ? 'radio-active' : ''"></view>
+							<view class="radio" :class="selectedMethodId == method.id ? 'radio-active' : ''"></view>
 						</view>
 					</view>
 				</view>
-
 				<view class="notice-card">
-					<text class="notice-icon">i</text>
+					<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 					<view class="notice-copy">
 						<text class="notice-title">到账说明</text>
-						<text class="notice-text">当前开发 Mock 不产生真实资金流转。正式提现需接入支付渠道、风控和身份核验。</text>
+						<text class="notice-text">提现申请提交后将进入审核和打款流程，具体到账时间以收款渠道为准。</text>
 					</view>
 				</view>
 
@@ -95,42 +83,121 @@
 </template>
 
 <script setup lang="uts">
-	import { getProviderEarnings, submitProviderWithdrawal } from '../../services/service-container.uts'
-	import type { ProviderEarningsSummary } from '../../types/models.uts'
+	import { createWithdrawalData, getEarningsAccountData, getPayoutMethodItemsData } from '../../services/service-container.uts'
+	import type { EarningsAccountData, EarningsAccountResult, PayoutMethodActionResult, PayoutMethodItem, PayoutMethodListResult, WithdrawalActionResult } from '../../types/models.uts'
 
-	const summary = ref<ProviderEarningsSummary>(getProviderEarnings())
+	function emptyAccount(): EarningsAccountData {
+		return {
+			accountType: 'PROVIDER_INCOME',
+			currency: 'CNY',
+			availableAmount: '¥0.00',
+			frozenAmount: '¥0.00',
+			totalIncome: '¥0.00',
+			totalWithdrawn: '¥0.00',
+			pendingSettlement: '¥0.00',
+			version: 0,
+			updatedAt: ''
+		}
+	}
+
+	const summary = ref<EarningsAccountData>(emptyAccount())
+	const methods = ref<PayoutMethodItem[]>([])
+	const selectedMethodId = ref('')
 	const amount = ref('')
-	const selectedMethod = ref('银行卡')
+	const submitting = ref(false)
+
+	onShow(() => {
+		refresh()
+	})
+
+	function refresh() {
+		getEarningsAccountData('PROVIDER_INCOME').then((result: EarningsAccountResult) => {
+			if (result.ok && result.account != null) {
+				summary.value = result.account
+			}
+		})
+		getPayoutMethodItemsData().then((result: PayoutMethodListResult) => {
+			if (result.ok) {
+				const next: PayoutMethodItem[] = []
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+				methods.value = next
+				if (next.length > 0) {
+					let defaultId = next[0].id
+					for (let i = 0; i < next.length; i++) {
+						if (next[i].isDefault) {
+							defaultId = next[i].id
+						}
+					}
+					selectedMethodId.value = defaultId
+				}
+			}
+		})
+	}
+
+	function methodIconSrc(type: string): string {
+		if (type == 'BANK_CARD') {
+			return '/static/ui/icon-bank-card.png'
+		}
+		if (type == 'ALIPAY') {
+			return '/static/ui/icon-alipay.png'
+		}
+		return '/static/ui/icon-wechat-pay.png'
+	}
 
 	function onAmountInput(event: InputEvent) {
 		amount.value = event.detail.value
 	}
 
 	function withdrawAll() {
-		amount.value = summary.value.withdrawableAmount.replace('¥', '')
+		amount.value = summary.value.availableAmount.replace('¥', '')
 	}
 
 	function submit() {
-		const result = submitProviderWithdrawal(amount.value, selectedMethod.value)
-		if (result.ok) {
-			summary.value = getProviderEarnings()
-			amount.value = ''
-			uni.showToast({
-				title: result.message,
-				position: 'bottom',
-				icon: 'success'
-			})
-			setTimeout(() => {
-				uni.navigateBack({
-					delta: 1
-				})
-			}, 800)
+		if (submitting.value) {
 			return
 		}
+		if (selectedMethodId.value.length == 0) {
+			showResult(false, '请先绑定并选择收款方式')
+			return
+		}
+		const amountValue = parseFloat(amount.value)
+		if (amount.value.trim().length == 0 || amountValue != amountValue || amountValue < 10) {
+			showResult(false, '单笔最低提现金额为 ¥10.00')
+			return
+		}
+		const available = parseFloat(summary.value.availableAmount.replace('¥', ''))
+		if (amountValue > available) {
+			showResult(false, '提现金额不能超过可提现余额')
+			return
+		}
+		submitting.value = true
+		createWithdrawalData('PROVIDER_INCOME', Math.round(amountValue * 100), selectedMethodId.value, summary.value.version).then((result: WithdrawalActionResult) => {
+			submitting.value = false
+			showResult(result.ok, result.message)
+			if (result.ok) {
+				amount.value = ''
+				setTimeout(() => {
+					uni.navigateBack({
+						delta: 1
+					})
+				}, 800)
+			}
+		})
+	}
+
+	function openPaymentMethods() {
+		uni.navigateTo({
+			url: '/pages/payment-methods/list'
+		})
+	}
+
+	function showResult(ok: boolean, message: string) {
 		uni.showToast({
-			title: result.message,
+			title: message,
 			position: 'bottom',
-			icon: 'error'
+			icon: ok ? 'success' : 'none'
 		})
 	}
 
@@ -288,6 +355,42 @@
 		color: $facetof-color-primary;
 	}
 
+	.method-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.manage-link {
+		font-size: 24rpx;
+		color: $facetof-color-primary;
+	}
+
+	.method-empty {
+		margin-top: 22rpx;
+		padding: 30rpx;
+		align-items: center;
+		background-color: #FFF7E8;
+		border-radius: 20rpx;
+	}
+
+	.method-empty-text {
+		font-size: 25rpx;
+		color: #805B1A;
+	}
+
+	.bind-button {
+		margin-top: 18rpx;
+		padding: 14rpx 28rpx;
+		background-color: $facetof-color-primary;
+		border-radius: 999rpx;
+	}
+
+	.bind-text {
+		font-size: 23rpx;
+		color: #FFFFFF;
+	}
+
 	.method-list {
 		margin-top: 18rpx;
 	}
@@ -326,10 +429,9 @@
 		background-color: #E7F8F2;
 	}
 
-	.method-icon-text {
-		font-size: 25rpx;
-		font-weight: 700;
-		color: #45658D;
+	.method-icon-image {
+		width: 40rpx;
+		height: 40rpx;
 	}
 
 	.method-main {

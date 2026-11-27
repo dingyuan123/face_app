@@ -1,0 +1,185 @@
+<template>
+	<view class="page">
+		<view class="modal-overlay">
+			<view class="agreement-modal">
+				<image class="app-logo" src="/static/brand/app-logo.png" mode="aspectFit"></image>
+				<text class="modal-title">使用前请阅读并同意</text>
+				<text class="modal-desc">为了保障你的权益，请阅读并同意以下协议</text>
+
+				<view class="agreement-list">
+					<view class="agreement-row" @click="toggleAgreement">
+						<view class="checkbox">
+							<image v-if="agreed" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+						</view>
+						<text class="agreement-copy">我已阅读并同意</text>
+						<text class="agreement-link" @click.stop="openAgreement('terms')">《用户服务协议》</text>
+						<text class="agreement-copy">和</text>
+						<text class="agreement-link" @click.stop="openAgreement('privacy')">《用户隐私协议》</text>
+					</view>
+				</view>
+
+				<view class="modal-actions">
+					<view class="agree-button" :class="canContinue ? '' : 'agree-disabled'" @click="continueToApp">
+						<text class="agree-text">同意并继续</text>
+					</view>
+					<view class="reject-button" @click="rejectAgreements">
+						<text class="reject-text">暂不使用</text>
+					</view>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { acceptAgreements } from '../../services/agreement-config.uts'
+
+	const agreed = ref(false)
+	const canContinue = computed(() : boolean => agreed.value)
+
+	function toggleAgreement() {
+		agreed.value = !agreed.value
+	}
+
+	function openAgreement(code: string) {
+		uni.navigateTo({
+			url: '/pages/agreement/viewer?code=' + encodeURIComponent(code)
+		})
+	}
+
+	function continueToApp() {
+		if (!canContinue.value) {
+			uni.showToast({
+				title: '请先阅读并同意相关协议',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		acceptAgreements()
+		uni.reLaunch({
+			url: '/pages/index/index'
+		})
+	}
+
+	function rejectAgreements() {
+		uni.showToast({
+			title: '需要同意协议后才能继续使用',
+			position: 'bottom',
+			icon: 'none'
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		background-color: rgba(31, 26, 23, 0.48);
+	}
+
+	.modal-overlay {
+		flex: 1;
+		align-items: center;
+		justify-content: center;
+		padding: 36rpx;
+	}
+
+	.agreement-modal {
+		width: 100%;
+		padding: 42rpx 32rpx 28rpx;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 32rpx;
+	}
+
+	.app-logo {
+		width: 92rpx;
+		height: 92rpx;
+	}
+
+	.modal-title {
+		margin-top: 22rpx;
+		font-size: 38rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.modal-desc {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.agreement-list {
+		width: 100%;
+		margin-top: 28rpx;
+		padding: 4rpx 18rpx;
+		background-color: #FFF9F5;
+		border: 1rpx solid #F5DED5;
+		border-radius: 22rpx;
+	}
+
+	.agreement-row {
+		flex-direction: row;
+		align-items: center;
+		padding: 22rpx 0;
+		border-bottom: 1rpx solid #F5EDE9;
+	}
+
+	.checkbox {
+		width: 32rpx;
+		height: 32rpx;
+		align-items: center;
+		justify-content: center;
+		margin-right: 12rpx;
+		border: 1rpx solid #CFC4BF;
+		border-radius: 8rpx;
+	}
+
+	.agreement-copy {
+		font-size: 25rpx;
+		color: #4B5563;
+	}
+
+	.agreement-link {
+		font-size: 25rpx;
+		font-weight: 700;
+		color: $facetof-color-primary;
+	}
+
+	.modal-actions {
+		width: 100%;
+		margin-top: 28rpx;
+	}
+
+	.agree-button {
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: $facetof-color-primary;
+		border-radius: 24rpx;
+	}
+
+	.agree-disabled {
+		background-color: #D9C9C5;
+	}
+
+	.agree-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.reject-button {
+		height: 68rpx;
+		align-items: center;
+		justify-content: center;
+		margin-top: 8rpx;
+	}
+
+	.reject-text {
+		font-size: 25rpx;
+		color: #8D817B;
+	}
+</style>

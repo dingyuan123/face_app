@@ -1,0 +1,310 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">绑定手机号</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="intro-card">
+					<text class="intro-title">绑定手机号</text>
+					<text class="intro-desc">绑定后可用于登录、账号安全和订单通知</text>
+				</view>
+
+				<view class="form-card">
+					<view class="field">
+						<text class="field-label">手机号</text>
+						<input
+							class="field-input"
+							:value="phone"
+							type="number"
+							maxlength="11"
+							placeholder="请输入手机号"
+							placeholder-class="field-placeholder"
+							@input="onPhoneInput"
+						/>
+					</view>
+					<view class="field code-field">
+						<view class="code-copy">
+							<text class="field-label">验证码</text>
+							<input
+								class="field-input"
+								:value="code"
+								type="number"
+								maxlength="6"
+								placeholder="请输入6位验证码"
+								placeholder-class="field-placeholder"
+								@input="onCodeInput"
+							/>
+						</view>
+						<view class="code-button" :class="sendingCode ? 'code-button-disabled' : ''" @click="sendCode">
+							<text class="code-button-text">{{ sendingCode ? '发送中...' : '获取验证码' }}</text>
+						</view>
+					</view>
+				</view>
+
+				<view class="notice-card">
+					<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+					<text class="notice-text">验证码仅用于本次手机号绑定，请勿泄露给他人。</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="submit-button" @click="submitBinding">
+				<text class="submit-text">绑定手机号</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import {
+		bindPhoneNumber,
+		sendSmsCode,
+		syncProviderLocationAfterLogin
+	} from '../../services/service-container.uts'
+	import type { ActionOutcome } from '../../types/models.uts'
+	import { finishAuthenticatedNavigation } from '../../router/route-guard.uts'
+
+	const phone = ref('')
+	const code = ref('')
+	const sendingCode = ref(false)
+	const submitting = ref(false)
+
+	function onPhoneInput(event: InputEvent) {
+		phone.value = event.detail.value
+	}
+
+	function onCodeInput(event: InputEvent) {
+		code.value = event.detail.value
+	}
+
+	function sendCode() {
+		if (sendingCode.value) {
+			return
+		}
+		if (phone.value.length != 11) {
+			showResult(false, '请输入正确的手机号')
+			return
+		}
+		sendingCode.value = true
+		sendSmsCode(phone.value).then((result: ActionOutcome) => {
+			sendingCode.value = false
+			showResult(result.ok, result.message)
+		})
+	}
+
+	function submitBinding() {
+		if (submitting.value) {
+			return
+		}
+		if (phone.value.length != 11) {
+			showResult(false, '请输入正确的手机号')
+			return
+		}
+		if (code.value.length != 6) {
+			showResult(false, '请输入6位验证码')
+			return
+		}
+		submitting.value = true
+		bindPhoneNumber(phone.value, code.value).then((result: ActionOutcome) => {
+			submitting.value = false
+			showResult(result.ok, result.message)
+			if (!result.ok) {
+				return
+			}
+			syncProviderLocationAfterLogin().then(() => {
+				finishAuthenticatedNavigation('手机号绑定成功')
+			})
+		})
+	}
+
+	function showResult(ok: boolean, message: string) {
+		uni.showToast({
+			title: message,
+			position: 'bottom',
+			icon: ok ? 'success' : 'none'
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/login/login'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: $facetof-color-warm-background;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 150rpx;
+	}
+
+	.nav-bar {
+		height: 128rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 42rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.intro-card {
+		margin: 24rpx 32rpx 0;
+		padding: 28rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.intro-title {
+		font-size: 34rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.intro-desc {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.form-card {
+		margin: 22rpx 32rpx 0;
+		padding: 10rpx 26rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.field {
+		padding: 24rpx 0;
+		border-bottom: 1rpx solid #F5EDE9;
+	}
+
+	.code-field {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.code-copy {
+		flex: 1;
+	}
+
+	.field-label {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.field-input {
+		height: 62rpx;
+		margin-top: 8rpx;
+		font-size: 28rpx;
+		color: #253047;
+	}
+
+	.field-placeholder {
+		color: #C2B7B2;
+	}
+
+	.code-button {
+		height: 62rpx;
+		align-items: center;
+		justify-content: center;
+		margin-left: 18rpx;
+		padding: 0 22rpx;
+		background-color: #FFF0F2;
+		border: 1rpx solid #FFD1D8;
+		border-radius: 999rpx;
+	}
+
+	.code-button-disabled {
+		opacity: 0.6;
+	}
+
+	.code-button-text {
+		font-size: 24rpx;
+		font-weight: 700;
+		color: $facetof-color-primary;
+	}
+
+	.notice-card {
+		flex-direction: row;
+		margin: 24rpx 32rpx 0;
+		padding: 22rpx;
+		background-color: #FFF7E8;
+		border-radius: 22rpx;
+	}
+
+	.notice-text {
+		flex: 1;
+		margin-left: 12rpx;
+		font-size: 22rpx;
+		line-height: 32rpx;
+		color: #805B1A;
+	}
+
+	.action-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		padding: 18rpx 32rpx;
+		padding-bottom: calc(18rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 1rpx solid #F5DED5;
+	}
+
+	.submit-button {
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: $facetof-color-primary;
+		border-radius: 24rpx;
+	}
+
+	.submit-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+</style>

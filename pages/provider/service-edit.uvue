@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">{{ pageTitle }}</text>
 					<view class="nav-placeholder"></view>
@@ -14,7 +14,7 @@
 					<view class="cover-preview" @click="chooseCover">
 						<image v-if="coverPath.length > 0" class="cover-image" :src="coverPath" mode="aspectFill"></image>
 						<view v-else class="cover-empty">
-							<text class="cover-plus">＋</text>
+							<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 							<text class="cover-text">上传服务封面</text>
 						</view>
 					</view>
@@ -24,11 +24,11 @@
 						<view v-for="(photo, index) in galleryPaths" :key="photo" class="gallery-item">
 							<image class="gallery-image" :src="photo" mode="aspectFill"></image>
 							<view class="gallery-remove" @click="removeGallery(index)">
-								<text class="gallery-remove-text">×</text>
+								<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 							</view>
 						</view>
 						<view v-if="galleryPaths.length < 6" class="gallery-add" @click="chooseGallery">
-							<text class="cover-plus">＋</text>
+							<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 							<text class="cover-hint">添加图集</text>
 						</view>
 					</view>

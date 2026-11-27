@@ -1,0 +1,499 @@
+import {
+  ActionOutcome,
+  FavoriteActionResult,
+  FavoriteItem,
+  FavoriteListResult,
+  FavoriteRecord,
+  FollowActionResult,
+  FollowingProvider,
+  FollowingUserListResult,
+  FollowingMoment,
+  MomentCommentActionResult,
+  MomentCommentItem,
+  MomentCommentListResult,
+  MomentLikeResult,
+  ProviderDetail,
+  PublicMomentDetail,
+  PublicMomentPageResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestDelete,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { getProviderPublicDetail } from './provider-public-api.uts'
+import { getPublicMomentDetail, getPublicMomentsPage } from './moments-api.uts'
+
+function failedFavorites(message: string, code: string): FavoriteListResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    items: []
+  }
+}
+
+function failedFavoriteAction(message: string, code: string, targetType: string, targetId: string): FavoriteActionResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    targetType: targetType,
+    targetId: targetId,
+    isFavorited: false
+  }
+}
+
+function failedFollow(message: string, code: string, userId: string): FollowActionResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    userId: userId,
+    isFollowing: false
+  }
+}
+
+function failedLike(message: string, code: string, momentId: string): MomentLikeResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    momentId: momentId,
+    isLiked: false,
+    likeCount: 0
+  }
+}
+
+function mapComment(data: any): MomentCommentItem {
+  return {
+    id: stringValue(data, 'id'),
+    momentId: stringValue(data, 'moment_id'),
+    userPublicId: stringValue(data, 'user_public_id'),
+    content: stringValue(data, 'content'),
+    createdAt: stringValue(data, 'created_at')
+  }
+}
+
+function categoryLabel(code: string): string {
+  if (code == 'SPORT') {
+    return '运动'
+  }
+  if (code == 'ENTERTAINMENT') {
+    return '娱乐'
+  }
+  if (code == 'FOOD') {
+    return '美食'
+  }
+  if (code == 'TRAVEL') {
+    return '旅行'
+  }
+  if (code == 'LIFESTYLE') {
+    return '生活方式'
+  }
+  if (code == 'LEARNING') {
+    return '学习'
+  }
+  return code.length > 0 ? code : '动态'
+}
+
+function mapFavorite(data: any): FavoriteRecord {
+  return {
+    targetType: stringValue(data, 'target_type'),
+    targetId: stringValue(data, 'target_id'),
+    isFavorited: data['is_favorited'] == true,
+    createdAt: stringValue(data, 'created_at')
+  }
+}
+
+function favoriteFromProvider(provider: ProviderDetail): FavoriteItem {
+  const serviceTitle = provider.services.length > 0 ? provider.services[0].title : provider.themeTitle
+  const price = provider.services.length > 0 ? provider.services[0].price : provider.startingPrice
+  const duration = provider.services.length > 0 ? provider.services[0].duration : ''
+  const coverImage = provider.galleryImages.length > 0 ? provider.galleryImages[0] : provider.avatar
+  return {
+    id: provider.id,
+    targetType: 'PROVIDER',
+    targetId: provider.id,
+    providerId: provider.id,
+    providerName: provider.providerName,
+    avatar: provider.avatar,
+    verified: provider.verified,
+    city: provider.city,
+    category: provider.categoryLabel,
+    serviceTitle: serviceTitle,
+    price: price,
+    duration: duration,
+    distance: provider.distance,
+    coverImage: coverImage,
+    description: provider.bio
+  }
+}
+
+function favoriteFromMoment(moment: PublicMomentDetail): FavoriteItem {
+  return {
+    id: moment.id,
+    targetType: 'MOMENT',
+    targetId: moment.id,
+    providerId: moment.providerId,
+    providerName: moment.providerName,
+    avatar: moment.avatar,
+    verified: moment.verified,
+    city: '',
+    category: '动态',
+    serviceTitle: moment.title,
+    price: moment.servicePrice,
+    duration: moment.serviceMeta,
+    distance: '',
+    coverImage: moment.coverImage,
+    description: moment.description
+  }
+}
+
+function favoriteFromRecord(record: FavoriteRecord): FavoriteItem {
+  return {
+    id: record.targetId,
+    targetType: record.targetType,
+    targetId: record.targetId,
+    providerId: '',
+    providerName: record.targetType == 'SERVICE' ? '收藏的服务' : '收藏内容',
+    avatar: '',
+    verified: false,
+    city: '',
+    category: record.targetType == 'SERVICE' ? '服务' : '其他',
+    serviceTitle: record.targetType == 'SERVICE' ? '已收藏的服务' : '已收藏内容',
+    price: '',
+    duration: '',
+    distance: '',
+    coverImage: '',
+    description: ''
+  }
+}
+
+function followingFromProvider(provider: ProviderDetail): FollowingProvider {
+  return {
+    id: provider.id,
+    name: provider.providerName,
+    avatar: provider.avatar,
+    serviceLabel: provider.services.length > 0 ? provider.services[0].title : provider.categoryLabel,
+    online: false,
+    verified: provider.verified
+  }
+}
+
+function resolveFavorites(
+  records: FavoriteRecord[],
+  index: number,
+  category: string,
+  collected: FavoriteItem[]
+): Promise<FavoriteItem[]> {
+  if (index >= records.length) {
+    return new Promise<FavoriteItem[]>((resolve) => {
+      resolve(collected)
+    })
+  }
+  const record = records[index]
+  if (!record.isFavorited) {
+    return resolveFavorites(records, index + 1, category, collected)
+  }
+  if (record.targetType == 'MOMENT') {
+    return getPublicMomentDetail(record.targetId).then((momentResult) => {
+      const next: FavoriteItem[] = []
+      for (let i = 0; i < collected.length; i++) {
+        next.push(collected[i])
+      }
+      if (momentResult.ok && momentResult.moment != null) {
+        const item = favoriteFromMoment(momentResult.moment)
+        if (category == '全部' || item.category == category) {
+          next.push(item)
+        }
+      }
+      return resolveFavorites(records, index + 1, category, next)
+    })
+  }
+  if (record.targetType != 'PROVIDER') {
+    const next: FavoriteItem[] = []
+    for (let i = 0; i < collected.length; i++) {
+      next.push(collected[i])
+    }
+    const item = favoriteFromRecord(record)
+    if (category == '全部' || item.category == category) {
+      next.push(item)
+    }
+    return resolveFavorites(records, index + 1, category, next)
+  }
+  return getProviderPublicDetail(record.targetId).then((result) => {
+    const next: FavoriteItem[] = []
+    for (let i = 0; i < collected.length; i++) {
+      next.push(collected[i])
+    }
+    if (result.ok && result.provider != null) {
+      const item = favoriteFromProvider(result.provider)
+      if (category == '全部' || item.category == category) {
+        next.push(item)
+      }
+    }
+    return resolveFavorites(records, index + 1, category, next)
+  })
+}
+
+function resolveFollowingProviders(
+  userIds: string[],
+  index: number,
+  collected: FollowingProvider[]
+): Promise<FollowingProvider[]> {
+  if (index >= userIds.length) {
+    return new Promise<FollowingProvider[]>((resolve) => {
+      resolve(collected)
+    })
+  }
+  return getProviderPublicDetail(userIds[index]).then((result) => {
+    const next: FollowingProvider[] = []
+    for (let i = 0; i < collected.length; i++) {
+      next.push(collected[i])
+    }
+    if (result.ok && result.provider != null) {
+      next.push(followingFromProvider(result.provider))
+    }
+    return resolveFollowingProviders(userIds, index + 1, next)
+  })
+}
+
+export function setMomentLiked(momentId: string, liked: boolean): Promise<MomentLikeResult> {
+  const path = '/moments/' + encodeURIComponent(momentId) + '/like/'
+  const request = liked ? requestPost(path, {}, 'faceto-moment-like-' + Date.now().toString(), getAccessToken()) : requestDelete(path, getAccessToken())
+  return request.then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedLike(businessMessage(result), 'MOMENT_LIKE_UPDATE_FAILED', momentId)
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: liked ? 'MOMENT_LIKED' : 'MOMENT_UNLIKED',
+      message: liked ? '已点赞' : '已取消点赞',
+      momentId: stringValue(data, 'moment_id').length > 0 ? stringValue(data, 'moment_id') : momentId,
+      isLiked: data == null ? liked : data['is_liked'] == true,
+      likeCount: numberValue(data, 'like_count')
+    }
+  })
+}
+
+export function getMomentComments(momentId: string): Promise<MomentCommentListResult> {
+  return requestGet('/moments/' + encodeURIComponent(momentId) + '/comments/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'MOMENT_COMMENTS_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const data = payload(result.body)
+    const items: MomentCommentItem[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        items.push(mapComment(data[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'MOMENT_COMMENTS_LOADED',
+      message: '评论已加载',
+      items: items
+    }
+  })
+}
+
+export function addMomentComment(momentId: string, content: string): Promise<MomentCommentActionResult> {
+  return requestPost('/moments/' + encodeURIComponent(momentId) + '/comments/', {
+    content: content
+  }, 'faceto-moment-comment-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'MOMENT_COMMENT_CREATE_FAILED',
+        message: businessMessage(result),
+        comment: null
+      }
+    }
+    return {
+      ok: true,
+      code: 'MOMENT_COMMENT_CREATED',
+      message: '评论已发布',
+      comment: mapComment(payload(result.body))
+    }
+  })
+}
+
+export function deleteMomentComment(commentId: string): Promise<ActionOutcome> {
+  return requestDelete('/comments/' + encodeURIComponent(commentId) + '/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'MOMENT_COMMENT_DELETE_FAILED',
+        message: businessMessage(result)
+      }
+    }
+    return {
+      ok: true,
+      code: 'MOMENT_COMMENT_DELETED',
+      message: '评论已删除'
+    }
+  })
+}
+
+export function getFavoriteRecords(): Promise<FavoriteListResult> {
+  return requestGet('/me/favorites/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedFavorites(businessMessage(result), 'FAVORITES_FAILED')
+    }
+    const data = payload(result.body)
+    const items: FavoriteRecord[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        const record = mapFavorite(data[i])
+        if (record.isFavorited) {
+          items.push(record)
+        }
+      }
+    }
+    return {
+      ok: true,
+      code: 'FAVORITES_LOADED',
+      message: '收藏已加载',
+      items: items
+    }
+  })
+}
+
+export function getFavoriteItems(category: string): Promise<FavoriteItem[]> {
+  return getFavoriteRecords().then((result: FavoriteListResult) => {
+    if (!result.ok) {
+      return new Promise<FavoriteItem[]>((resolve) => {
+        resolve([])
+      })
+    }
+    return resolveFavorites(result.items, 0, category, [])
+  })
+}
+
+export function setFavoriteTarget(targetType: string, targetId: string, favorited: boolean): Promise<FavoriteActionResult> {
+  const body: any = {
+    target_type: targetType,
+    target_id: targetId
+  }
+  let request: Promise<HttpResult>
+  if (favorited) {
+    request = requestPost('/favorites/', body, 'faceto-favorite-' + Date.now().toString(), getAccessToken())
+  } else {
+    request = requestDelete('/favorites/?target_type=' + encodeURIComponent(targetType) + '&target_id=' + encodeURIComponent(targetId), getAccessToken(), true, body)
+  }
+  return request.then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedFavoriteAction(businessMessage(result), 'FAVORITE_UPDATE_FAILED', targetType, targetId)
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: favorited ? 'FAVORITE_CREATED' : 'FAVORITE_REMOVED',
+      message: favorited ? '已收藏' : '已取消收藏',
+      targetType: stringValue(data, 'target_type').length > 0 ? stringValue(data, 'target_type') : targetType,
+      targetId: stringValue(data, 'target_id').length > 0 ? stringValue(data, 'target_id') : targetId,
+      isFavorited: data == null ? favorited : data['is_favorited'] == true
+    }
+  })
+}
+
+export function getFollowingUserIds(): Promise<FollowingUserListResult> {
+  return requestGet('/me/following/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'FOLLOWING_FAILED',
+        message: businessMessage(result),
+        userIds: []
+      }
+    }
+    const data = payload(result.body)
+    const userIds: string[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        if (data[i]['is_following'] == true) {
+          userIds.push(stringValue(data[i], 'followed_user_public_id'))
+        }
+      }
+    }
+    return {
+      ok: true,
+      code: 'FOLLOWING_LOADED',
+      message: '关注列表已加载',
+      userIds: userIds
+    }
+  })
+}
+
+export function getFollowingProviders(): Promise<FollowingProvider[]> {
+  return getFollowingUserIds().then((result: FollowingUserListResult) => {
+    if (!result.ok) {
+      return new Promise<FollowingProvider[]>((resolve) => {
+        resolve([])
+      })
+    }
+    return resolveFollowingProviders(result.userIds, 0, [])
+  })
+}
+
+export function getFollowingMoments(): Promise<FollowingMoment[]> {
+  return getPublicMomentsPage('FOLLOWING', '', 20, '', '', '').then((result: PublicMomentPageResult) => {
+    const items: FollowingMoment[] = []
+    if (!result.ok) {
+      return items
+    }
+    for (let i = 0; i < result.items.length; i++) {
+      const moment = result.items[i]
+      items.push({
+        id: moment.id,
+        providerName: moment.providerName,
+        avatar: moment.avatar,
+        verified: moment.verified,
+        publishedAt: moment.publishedAt,
+        categoryName: categoryLabel(moment.categoryCode),
+        content: moment.content,
+        coverImage: moment.coverImage,
+        location: moment.location,
+        likeCount: moment.likeCount
+      })
+    }
+    return items
+  })
+}
+
+export function setUserFollowing(userId: string, following: boolean): Promise<FollowActionResult> {
+  let request: Promise<HttpResult>
+  const path = '/users/' + encodeURIComponent(userId) + '/follow/'
+  if (following) {
+    request = requestPost(path, {}, 'faceto-follow-' + Date.now().toString(), getAccessToken())
+  } else {
+    request = requestDelete(path, getAccessToken())
+  }
+  return request.then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedFollow(businessMessage(result), 'FOLLOW_UPDATE_FAILED', userId)
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: following ? 'FOLLOW_CREATED' : 'FOLLOW_REMOVED',
+      message: following ? '已关注' : '已取消关注',
+      userId: stringValue(data, 'followed_user_public_id').length > 0 ? stringValue(data, 'followed_user_public_id') : userId,
+      isFollowing: data == null ? following : data['is_following'] == true
+    }
+  })
+}

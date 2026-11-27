@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">收入提现</text>
 				<view class="nav-placeholder"></view>
@@ -11,7 +11,7 @@
 
 			<view class="balance-card">
 				<text class="balance-label">可提现余额</text>
-				<text class="balance-value">{{ summary.withdrawableAmount }}</text>
+				<text class="balance-value">{{ summary.availableAmount }}</text>
 				<view class="balance-meta">
 					<view class="meta-item">
 						<text class="meta-label">累计收入</text>
@@ -20,16 +20,20 @@
 					<view class="meta-line"></view>
 					<view class="meta-item">
 						<text class="meta-label">提现处理中</text>
-						<text class="meta-value">{{ summary.pendingWithdrawal }}</text>
+						<text class="meta-value">{{ summary.frozenAmount }}</text>
 					</view>
 				</view>
 				<view class="withdraw-button" @click="openWithdrawal">
 					<text class="withdraw-text">申请提现</text>
 				</view>
+				<view class="method-entry" @click="openPaymentMethods">
+					<text class="method-entry-text">收款方式管理</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
+				</view>
 			</view>
 
 			<view class="notice-card">
-				<text class="notice-icon">i</text>
+				<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="notice-text">提现将原路退回或转入已绑定账户，具体到账时间以支付渠道为准。</text>
 			</view>
 
@@ -39,7 +43,7 @@
 			</view>
 
 			<view class="transaction-list">
-				<view v-for="item in summary.transactions" :key="item.id" class="transaction-item">
+				<view v-for="item in transactions" :key="item.id" class="transaction-item">
 					<view class="transaction-icon" :class="item.type == 'income' ? 'transaction-icon-income' : 'transaction-icon-withdrawal'">
 						<text class="transaction-icon-text">{{ item.type == 'income' ? '收' : '提' }}</text>
 					</view>
@@ -60,18 +64,62 @@
 </template>
 
 <script setup lang="uts">
-	import { getProviderEarnings } from '../../services/service-container.uts'
-	import type { ProviderEarningsSummary } from '../../types/models.uts'
+	import { getEarningsAccountData, getEarningsTransactionData } from '../../services/service-container.uts'
+	import type { EarningsAccountData, EarningsAccountResult, EarningsTransactionListResult, FinanceTransaction } from '../../types/models.uts'
 
-	const summary = ref<ProviderEarningsSummary>(getProviderEarnings())
+	function emptyAccount(): EarningsAccountData {
+		return {
+			accountType: 'PROVIDER_INCOME',
+			currency: 'CNY',
+			availableAmount: '¥0.00',
+			frozenAmount: '¥0.00',
+			totalIncome: '¥0.00',
+			totalWithdrawn: '¥0.00',
+			pendingSettlement: '¥0.00',
+			version: 0,
+			updatedAt: ''
+		}
+	}
+
+	const summary = ref<EarningsAccountData>(emptyAccount())
+	const transactions = ref<FinanceTransaction[]>([])
 
 	onShow(() => {
-		summary.value = getProviderEarnings()
+		refresh()
 	})
+
+	function refresh() {
+		getEarningsAccountData('PROVIDER_INCOME').then((result: EarningsAccountResult) => {
+			if (result.ok && result.account != null) {
+				summary.value = result.account
+			} else {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+			}
+		})
+		getEarningsTransactionData('PROVIDER_INCOME').then((result: EarningsTransactionListResult) => {
+			if (result.ok) {
+				const next: FinanceTransaction[] = []
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+				transactions.value = next
+			}
+		})
+	}
 
 	function openWithdrawal() {
 		uni.navigateTo({
 			url: '/pages/provider/withdrawal'
+		})
+	}
+
+	function openPaymentMethods() {
+		uni.navigateTo({
+			url: '/pages/payment-methods/list'
 		})
 	}
 
@@ -176,6 +224,26 @@
 		height: 52rpx;
 		margin: 0 22rpx;
 		background-color: #FFFFFF;
+	}
+
+	.method-entry {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 18rpx;
+		padding: 18rpx 22rpx;
+		background-color: rgba(255, 255, 255, 0.18);
+		border-radius: 18rpx;
+	}
+
+	.method-entry-text {
+		font-size: 25rpx;
+		color: #FFFFFF;
+	}
+
+	.method-entry-arrow {
+		font-size: 34rpx;
+		color: #FFFFFF;
 	}
 
 	.withdraw-button {

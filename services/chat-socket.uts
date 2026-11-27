@@ -1,0 +1,365 @@
+// 聊天 WebSocket 独立封装模块。
+// 统一负责：ticket 换取连接地址、长连接管理、保活探测、断线重连、事件分发。
+// 业务页面只通过 add/removeChatSocketListener 订阅事件，不直接操作 Socket。
+//
+// 后端推送帧约定（顶层 event + 平铺字段，没有 data 包装）：
+// - message.created：消息字段平铺在顶层（与 MessageResponse 一致）
+// - message.ack：WebSocket 发送确认（本客户端走 HTTP 发送，一般不涉及）
+// - read.updated：conversation_id / last_read_sequence / unread_count
+// - pong：保活响应（后端规划中；当前发 ping 会回 event=error，同样视为连接存活）
+import { ChatSocketEvent, ChatMessageItem } from '../types/models.uts'
+import { getChatWsTicket, mapChatMessageData } from './chat-api.uts'
+import { API_CONFIG } from './api-config.uts'
+import { sessionState } from '../state/session-state.uts'
+
+type ChatSocketListener = (event: ChatSocketEvent) => void
+
+const listeners: ChatSocketListener[] = []
+let socketTask: SocketTask | null = null
+let connected = false
+let manuallyClosed = false
+let reconnectAttempts = 0
+let reconnectTimer = 0
+let heartbeatTimer = 0
+let watchdogTimer = 0
+let lastFrameAt = 0
+let connectionReady = false
+const subscriptions: string[] = []
+
+function stringValue(source: any, key: string): string {
+  if (source == null) {
+    return ''
+  }
+  const value = source[key]
+  return value == null ? '' : value.toString()
+}
+
+function wsUrl(ticket: string): string {
+  let base = API_CONFIG.origin
+  if (base.startsWith('https://')) {
+    base = 'wss://' + base.substring(8)
+  } else if (base.startsWith('http://')) {
+    base = 'ws://' + base.substring(7)
+  }
+  while (base.endsWith('/')) {
+    base = base.substring(0, base.length - 1)
+  }
+  return base + '/ws/messages/?ticket=' + encodeURIComponent(ticket)
+}
+
+function notify(event: ChatSocketEvent) {
+  // 复制一份，避免回调里增删监听器影响本次遍历
+  const snapshot: ChatSocketListener[] = []
+  for (let i = 0; i < listeners.length; i++) {
+    snapshot.push(listeners[i])
+  }
+  for (let i = 0; i < snapshot.length; i++) {
+    // 每个监听器独立隔离：单个异常不能中断其他监听器（如角标/声音/横幅/列表）
+    try {
+      snapshot[i](event)
+    } catch (error) {
+      console.log('chat socket listener error', event.kind, error)
+    }
+  }
+}
+
+export function addChatSocketListener(listener: ChatSocketListener) {
+  for (let i = 0; i < listeners.length; i++) {
+    if (listeners[i] == listener) {
+      return
+    }
+  }
+  listeners.push(listener)
+}
+
+export function removeChatSocketListener(listener: ChatSocketListener) {
+  for (let i = 0; i < listeners.length; i++) {
+    if (listeners[i] == listener) {
+      listeners.splice(i, 1)
+      return
+    }
+  }
+}
+
+export function isChatSocketConnected(): boolean {
+  return connected
+}
+
+function startHeartbeat() {
+  stopHeartbeat()
+  heartbeatTimer = setInterval(() => {
+    const current = socketTask
+    if (current == null || !connected) {
+      return
+    }
+    // 采用后端建议的保活帧；后端 pong 上线前会回 event=error，同样能证明连接存活
+    current.send({
+      data: '{"action":"ping"}'
+    })
+  }, 25000)
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer != 0) {
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = 0
+  }
+}
+
+function startWatchdog() {
+  stopWatchdog()
+  watchdogTimer = setInterval(() => {
+    if (!connected) {
+      return
+    }
+    // 连续 90 秒没有收到任何帧：按建议主动断开重连，对抗代理/网络空闲断链
+    if (Date.now() - lastFrameAt > 90000) {
+      const current = socketTask
+      if (current != null) {
+        current.close({
+          code: 4000,
+          reason: 'idle timeout'
+        })
+      }
+    }
+  }, 30000)
+}
+
+function stopWatchdog() {
+  if (watchdogTimer != 0) {
+    clearInterval(watchdogTimer)
+    watchdogTimer = 0
+  }
+}
+
+function sendFrame(data: string) {
+  const current = socketTask
+  if (current == null || !connected) {
+    return
+  }
+  current.send({
+    data: data
+  })
+}
+
+function sendSubscribe(conversationId: string) {
+  // 后端指令帧：{"action":"subscribe","conversation_id":"会话UUID"}
+  console.log('chat socket subscribe sent', conversationId)
+  sendFrame('{"action":"subscribe","conversation_id":"' + conversationId + '"}')
+}
+
+function resubscribeAll() {
+  // 重连后恢复订阅：连接默认不带任何订阅
+  for (let i = 0; i < subscriptions.length; i++) {
+    sendSubscribe(subscriptions[i])
+  }
+}
+
+// 订阅会话广播：连接就绪后发送 subscribe，未连接时先建连（就绪后自动订阅）
+export function subscribeChatConversation(conversationId: string) {
+  if (conversationId.length == 0) {
+    return
+  }
+  let exists = false
+  for (let i = 0; i < subscriptions.length; i++) {
+    if (subscriptions[i] == conversationId) {
+      exists = true
+      break
+    }
+  }
+  if (!exists) {
+    subscriptions.push(conversationId)
+  }
+  if (connected && connectionReady) {
+    sendSubscribe(conversationId)
+    return
+  }
+  connectChatSocket()
+}
+
+// 退出会话时可移除本地订阅记录（后端无 unsubscribe 指令，不再发送帧）
+export function unsubscribeChatConversation(conversationId: string) {
+  for (let i = 0; i < subscriptions.length; i++) {
+    if (subscriptions[i] == conversationId) {
+      subscriptions.splice(i, 1)
+      return
+    }
+  }
+}
+
+function clearReconnectTimer() {
+  if (reconnectTimer != 0) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = 0
+  }
+}
+
+function handleDisconnected() {
+  console.log('chat socket disconnected', reconnectAttempts)
+  connected = false
+  connectionReady = false
+  socketTask = null
+  stopHeartbeat()
+  stopWatchdog()
+  notify({ kind: 'socket.closed', conversationId: '', item: null })
+  if (manuallyClosed) {
+    return
+  }
+  // 登录态已失效（或未登录）：暂停重连，等重新登录/刷新成功后再连
+  if (!sessionState.loggedIn) {
+    console.log('chat socket reconnect paused: not logged in')
+    return
+  }
+  if (reconnectAttempts >= 5) {
+    return
+  }
+  clearReconnectTimer()
+  const delays = [3000, 6000, 12000, 24000, 30000]
+  const delay = delays[reconnectAttempts]
+  reconnectAttempts = reconnectAttempts + 1
+  console.log('chat socket reconnect scheduled', reconnectAttempts, delay)
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = 0
+    connectChatSocket()
+  }, delay)
+}
+
+function handleMessageData(raw: any) {
+  lastFrameAt = Date.now()
+  try {
+    const text = raw.toString()
+    const obj = JSON.parse(text)
+    if (obj == null) {
+      return
+    }
+    // 事件名：后端为顶层 event；保留 type/action 兼容
+    let kind = stringValue(obj, 'event')
+    if (kind.length == 0) {
+      kind = stringValue(obj, 'type')
+    }
+    if (kind.length == 0) {
+      kind = stringValue(obj, 'action')
+    }
+
+    // 保活响应和错误帧只用于连接存活判断，不向业务层分发
+    if (kind == 'pong' || kind == 'ping' || kind == 'error') {
+      return
+    }
+
+    // message.ack 为 WebSocket 通道发送的确认帧；本客户端走 HTTP 发送，
+    // 发送结果以 HTTP 响应为准（广播 message.created 会带 client_message_id 去重），这里忽略
+    if (kind == 'message.ack') {
+      return
+    }
+
+    // 连接确认后补齐订阅：连接默认不带订阅，必须先 subscribe 才能收到会话广播
+    if (kind == 'connection.ready') {
+      console.log('chat socket connection.ready', stringValue(obj, 'user_public_id'))
+      connectionReady = true
+      resubscribeAll()
+      return
+    }
+
+    // 订阅确认：把 latest_sequence 交给业务层按序补齐消息
+    if (kind == 'subscription.confirmed') {
+      console.log('chat socket subscription.confirmed', stringValue(obj, 'conversation_id'), stringValue(obj, 'latest_sequence'))
+      notify({ kind: kind, conversationId: stringValue(obj, 'conversation_id'), item: null })
+      return
+    }
+
+    // 兼容 data.message 包装；后端当前为平铺字段
+    let inner: any = obj
+    if (obj['data'] != null && stringValue(obj, 'message_no').length == 0) {
+      inner = obj['data']
+    }
+    if (inner != null && inner['message'] != null && stringValue(inner, 'message_no').length == 0) {
+      inner = inner['message']
+    }
+
+    let item: ChatMessageItem | null = null
+    if (stringValue(inner, 'message_no').length > 0 && stringValue(inner, 'sequence').length > 0) {
+      item = mapChatMessageData(inner)
+    }
+    if (item != null) {
+      console.log('chat socket message.created', item.conversationId, item.sequence, item.messageNo)
+    } else {
+      console.log('chat socket frame', kind)
+    }
+    if (kind.length == 0 && item != null) {
+      kind = 'message.created'
+    }
+    const conversationId = item != null ? item.conversationId : stringValue(inner, 'conversation_id')
+    notify({ kind: kind, conversationId: conversationId, item: item })
+  } catch (error) {
+    // 非 JSON 或未知帧直接忽略，不影响连接
+    console.log('chat socket unknown frame', raw)
+  }
+}
+
+// 建立连接（幂等：已连接或正在连接时不会重复建连）
+export function connectChatSocket() {
+  if (connected || socketTask != null) {
+    return
+  }
+  // 未登录不建立连接：游客浏览首页等内容不依赖 WS，也不应触发登录引导
+  if (!sessionState.loggedIn) {
+    return
+  }
+  manuallyClosed = false
+  // 重新登录/续期成功后恢复重连计数
+  reconnectAttempts = 0
+  getChatWsTicket().then((ticket: string) => {
+    if (manuallyClosed) {
+      return
+    }
+    if (ticket.length == 0) {
+      console.log('chat socket no ticket, skip connect')
+      handleDisconnected()
+      return
+    }
+    console.log('chat socket connecting', wsUrl(ticket).substring(0, 40))
+    const task = uni.connectSocket({
+      url: wsUrl(ticket),
+      timeout: 15000
+    })
+    socketTask = task
+    task.onOpen(() => {
+      console.log('chat socket open')
+      connected = true
+      connectionReady = false
+      reconnectAttempts = 0
+      lastFrameAt = Date.now()
+      startHeartbeat()
+      startWatchdog()
+      notify({ kind: 'socket.open', conversationId: '', item: null })
+    })
+    task.onMessage((result) => {
+      handleMessageData(result.data)
+    })
+    task.onClose((result) => {
+      console.log('chat socket close', result)
+      handleDisconnected()
+    })
+    task.onError((result) => {
+      console.log('chat socket error', result)
+      handleDisconnected()
+    })
+  })
+}
+
+// 主动断开（退出登录/离开消息场景时调用），不再自动重连
+export function disconnectChatSocket() {
+  manuallyClosed = true
+  clearReconnectTimer()
+  stopHeartbeat()
+  stopWatchdog()
+  connected = false
+  const current = socketTask
+  socketTask = null
+  if (current != null) {
+    current.close({
+      code: 1000,
+      reason: 'client disconnect'
+    })
+  }
+}

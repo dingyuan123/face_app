@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">我的收藏</text>
 				<view class="nav-placeholder"></view>
@@ -17,14 +17,19 @@
 			></segment-tabs>
 
 			<view class="safety-banner">
-				<text class="safety-icon">♢</text>
+				<image class="safety-icon" src="/static/icon-trust.png" mode="aspectFit"></image>
 				<text class="safety-text">安心见面，请选择公共经营场所</text>
 			</view>
 
-			<view v-if="items.length == 0" class="empty-state">
+			<view v-if="loading && items.length == 0" class="empty-state">
+				<text class="empty-title">收藏加载中</text>
+				<text class="empty-desc">正在获取我的收藏</text>
+			</view>
+
+			<view v-else-if="items.length == 0" class="empty-state">
 				<image class="empty-image" src="/static/favorites/empty.png" mode="aspectFit"></image>
 				<text class="empty-title">还没有收藏的玩伴</text>
-				<text class="empty-desc">遇见感兴趣的服务者，点亮爱心收藏</text>
+				<text class="empty-desc">{{ errorText.length > 0 ? errorText : '遇见感兴趣的服务者，点亮爱心收藏' }}</text>
 				<text class="empty-desc">下次想约，随时在这里找到。</text>
 				<view class="discover-button" @click="goDiscover">
 					<text class="discover-text">去发现玩伴</text>
@@ -33,12 +38,12 @@
 
 			<view v-else class="favorite-content">
 				<view class="section-head">
-					<text class="section-title">收藏的服务者</text>
-					<text class="section-count">{{ items.length }} 位</text>
+					<text class="section-title">我的收藏</text>
+					<text class="section-count">{{ items.length }} 项</text>
 				</view>
 
 				<view class="favorite-list">
-					<view v-for="item in items" :key="item.id" class="favorite-card">
+					<view v-for="item in items" :key="item.id" class="favorite-card" @click="openFavorite(item)">
 						<view class="favorite-head">
 							<image class="avatar" :src="item.avatar" mode="aspectFill"></image>
 							<view class="provider-main">
@@ -50,17 +55,16 @@
 								</view>
 								<text class="provider-meta">{{ item.city }} · {{ item.category }}</text>
 							</view>
-							<image class="favorite-icon" src="/static/search/heart-filled.png" mode="aspectFit" @click="removeFavorite(item.id)"></image>
+							<image class="favorite-icon" src="/static/search/heart-filled.png" mode="aspectFit" @click.stop="removeFavorite(item)"></image>
 						</view>
 						<text class="service-title">{{ item.serviceTitle }}</text>
 						<view class="favorite-bottom">
 							<view class="price-row">
-								<text class="price-value">{{ item.price.split('/')[0] }}</text>
-								<text class="price-unit">/{{ item.price.split('/')[1] }}</text>
+								<text class="price-value">{{ item.price }}</text>
 								<text v-if="item.duration.length > 0" class="duration-text"> · {{ item.duration }}</text>
 							</view>
 							<view class="distance-row">
-								<text class="distance-icon">⌖</text>
+								<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 								<text class="distance-text">{{ item.distance }}</text>
 							</view>
 						</view>
@@ -77,31 +81,119 @@
 
 <script setup lang="uts">
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-	import { getFavoriteItems } from '../../services/service-container.uts'
-	import type { FavoriteItem } from '../../types/models.uts'
+	import { getFavoriteItems, setFavoriteTarget } from '../../services/service-container.uts'
+	import type { FavoriteActionResult, FavoriteItem } from '../../types/models.uts'
+	import { sessionState } from '../../state/session-state.uts'
 
 	const tabs = ['全部', '运动', '娱乐', '休闲']
 	const selectedTab = ref('全部')
-	const items = ref<FavoriteItem[]>(getFavoriteItems('全部'))
+	const allItems = ref<FavoriteItem[]>([])
+	const items = ref<FavoriteItem[]>([])
+	const loading = ref(false)
+	const errorText = ref('')
+	const busy = ref(false)
 
-	function changeTab(tab: string) {
-		selectedTab.value = tab
-		items.value = getFavoriteItems(tab)
+	onShow(() => {
+		refreshItems()
+	})
+
+	function refreshItems() {
+		if (!sessionState.loggedIn) {
+			allItems.value = []
+			items.value = []
+			loading.value = false
+			errorText.value = '登录后查看我的收藏'
+			return
+		}
+		loading.value = true
+		errorText.value = ''
+		getFavoriteItems('全部').then((result: FavoriteItem[]) => {
+			loading.value = false
+			allItems.value = result
+			applyFilter()
+		})
 	}
 
-	function removeFavorite(id: string) {
-		const next: Array<FavoriteItem> = []
-		for (let i = 0; i < items.value.length; i++) {
-			if (items.value[i].id != id) {
-				next.push(items.value[i])
+	function applyFilter() {
+		const next: FavoriteItem[] = []
+		for (let i = 0; i < allItems.value.length; i++) {
+			if (selectedTab.value == '全部' || favoriteCategoryMatches(allItems.value[i].category, selectedTab.value)) {
+				next.push(allItems.value[i])
 			}
 		}
 		items.value = next
-		uni.showToast({
-			title: '已取消收藏',
-			position: 'bottom',
-			icon: 'success'
+	}
+
+	function favoriteCategoryMatches(category: string, tab: string): boolean {
+		if (tab == '运动') {
+			return category == '运动'
+		}
+		if (tab == '娱乐') {
+			return category == '娱乐'
+		}
+		if (tab == '休闲') {
+			return category == '休闲' || category == '美食' || category == '旅行' || category == '生活方式' || category == '学习' || category == '综合'
+		}
+		return true
+	}
+
+	function changeTab(tab: string) {
+		selectedTab.value = tab
+		applyFilter()
+	}
+
+	function removeFavorite(item: FavoriteItem) {
+		if (busy.value) {
+			return
+		}
+		busy.value = true
+		setFavoriteTarget(item.targetType, item.targetId.length > 0 ? item.targetId : item.providerId, false).then((result: FavoriteActionResult) => {
+			busy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const nextAll: FavoriteItem[] = []
+			for (let i = 0; i < allItems.value.length; i++) {
+				if (allItems.value[i].id != item.id) {
+					nextAll.push(allItems.value[i])
+				}
+			}
+			allItems.value = nextAll
+			applyFilter()
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
+	}
+
+	function openFavorite(item: FavoriteItem) {
+		if (item.targetId.length == 0) {
+			return
+		}
+		if (item.targetType == 'MOMENT') {
+			uni.navigateTo({
+				url: '/pages/moment/detail?momentId=' + encodeURIComponent(item.targetId) + '&tab=RECOMMENDED&sort=NEWEST'
+			})
+			return
+		}
+		if (item.targetType == 'SERVICE') {
+			uni.navigateTo({
+				url: '/pages/service/detail?serviceId=' + encodeURIComponent(item.targetId)
+			})
+			return
+		}
+		if (item.providerId.length > 0) {
+			uni.navigateTo({
+				url: '/pages/provider/detail?providerId=' + encodeURIComponent(item.providerId)
+			})
+		}
 	}
 
 	function goDiscover() {
@@ -174,8 +266,8 @@
 
 	.safety-icon {
 		margin-right: 20rpx;
-		font-size: 42rpx;
-		color: $facetof-color-primary;
+		width: 42rpx;
+		height: 42rpx;
 	}
 
 	.safety-text {

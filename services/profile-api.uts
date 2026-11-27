@@ -3,6 +3,8 @@ import {
   ProfileCityOption,
   ProfileInterestTag,
   ProfileInterestTagListResult,
+  ProfileSummary,
+  ProfileSummaryResult,
   UserProfile,
   UserProfileLoadResult,
   UserProfileUpdateDraft,
@@ -20,6 +22,7 @@ import {
   HttpResult
 } from './api-client.uts'
 import { API_CONFIG } from './api-config.uts'
+import { loadCacheJson, saveCacheJson } from './cache-store.uts'
 import { getAccessToken } from '../state/session-state.uts'
 
 // 个人资料、城市和兴趣标签接口只保留业务映射，请求层由 api-client 统一处理。
@@ -163,6 +166,44 @@ export function getUserProfile(): Promise<UserProfileLoadResult> {
   })
 }
 
+export function getProfileSummaryData(): Promise<ProfileSummaryResult> {
+  return requestGet('/users/me/summary/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'PROFILE_SUMMARY_FAILED',
+        message: businessMessage(result),
+        summary: null
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'PROFILE_SUMMARY_EMPTY',
+        message: '汇总数据为空',
+        summary: null
+      }
+    }
+    const summary: ProfileSummary = {
+      userId: '',
+      displayName: '',
+      avatar: '',
+      city: '',
+      level: '',
+      orderCount: numberValue(data, 'order_count'),
+      favoriteCount: numberValue(data, 'favorite_count'),
+      followingCount: numberValue(data, 'following_count')
+    }
+    return {
+      ok: true,
+      code: 'PROFILE_SUMMARY_LOADED',
+      message: '汇总数据已加载',
+      summary: summary
+    }
+  })
+}
+
 // 更新用户个人资料。avatarMediaId 为空时保留原头像，避免误清空。
 export function updateUserProfile(draft: UserProfileUpdateDraft, avatarFilePath: string): Promise<UserProfileUpdateResult> {
   const submit = (avatarMediaId: string) => {
@@ -250,4 +291,37 @@ export function getProfileCities(): Promise<ProfileCityListResult> {
       items: mapCityList(result.body)
     }
   })
+}
+
+// ============ 个人中心缓存（缓存优先渲染，接口返回后覆盖） ============
+
+const PROFILE_CACHE_KEY = 'faceto.cache.profile'
+
+export function saveProfileCache(summary: ProfileSummary) {
+  saveCacheJson(PROFILE_CACHE_KEY, JSON.stringify(summary))
+}
+
+export function loadProfileCache(): ProfileSummary | null {
+  const json = loadCacheJson(PROFILE_CACHE_KEY)
+  if (json.length == 0) {
+    return null
+  }
+  try {
+    const data = JSON.parse(json)
+    if (data == null) {
+      return null
+    }
+    return {
+      userId: stringValue(data, 'userId'),
+      displayName: stringValue(data, 'displayName'),
+      avatar: stringValue(data, 'avatar'),
+      city: stringValue(data, 'city'),
+      level: stringValue(data, 'level'),
+      orderCount: numberValue(data, 'orderCount'),
+      favoriteCount: numberValue(data, 'favoriteCount'),
+      followingCount: numberValue(data, 'followingCount')
+    }
+  } catch (error) {
+    return null
+  }
 }

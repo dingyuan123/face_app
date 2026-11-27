@@ -4,16 +4,16 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">确认订单</text>
 				<view class="nav-button" @click="openService">
-					<text class="nav-icon">♧</text>
+					<image class="nav-support-icon" src="/static/icon-support.png" mode="aspectFit"></image>
 				</view>
 			</view>
 
 			<view class="trust-banner">
-				<text class="trust-icon">♢</text>
+				<image class="trust-icon" src="/static/icon-trust.png" mode="aspectFit"></image>
 				<view class="trust-copy">
 					<text class="trust-title">见面聊，安心见</text>
 					<text class="trust-subtitle">FaceTo · 实名认证 · 平台担保交易</text>
@@ -35,8 +35,7 @@
 					</view>
 				</view>
 				<view class="service-price">
-					<text class="price-value">¥80</text>
-					<text class="price-unit">/小时</text>
+					<text class="price-value">{{ order.servicePrice }}</text>
 				</view>
 				<view class="service-divider"></view>
 				<text class="service-detail">{{ order.format }} · {{ order.duration }}</text>
@@ -45,20 +44,21 @@
 			<view class="section-card">
 				<view class="section-head">
 					<text class="section-title">预约时间</text>
-					<text class="section-meta">2026年10月 ⛷</text>
+					<text class="section-meta">{{ dateSectionLabel }}</text>
 				</view>
 				<scroll-view class="date-scroll" direction="horizontal" :show-scrollbar="false">
-					<view class="date-row">
-						<view v-for="date in dates" :key="date.value" class="date-item" :class="selectedDate == date.value ? 'date-active' : ''" @click="selectedDate = date.value">
-							<text class="date-label" :class="selectedDate == date.value ? 'date-label-active' : ''">{{ date.label }}</text>
-							<text class="date-value" :class="selectedDate == date.value ? 'date-value-active' : ''">{{ date.value }}</text>
+					<!-- <view class="date-row"> -->
+						<view v-for="date in bookingDates" :key="date.date" class="date-item" :class="selectedDate == date.date ? 'date-active' : ''" @click="selectDateOption(date)">
+							<text class="date-label" :class="selectedDate == date.date ? 'date-label-active' : ''">{{ date.label }}</text>
+							<text class="date-value" :class="selectedDate == date.date ? 'date-value-active' : ''">{{ date.value }}</text>
 						</view>
-					</view>
+					<!-- </view> -->
 				</scroll-view>
 				<view class="time-row" @click="chooseTime">
-					<text class="time-icon">◷</text>
+					<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 					<text class="time-value">{{ order.timeRange }}</text>
-					<text class="time-meta">共{{ order.duration }} 〉</text>
+					<text class="time-meta">共{{ order.duration }}</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 				</view>
 				<text class="tip-text">请提前10分钟到店，和助教从容见面。</text>
 			</view>
@@ -67,19 +67,19 @@
 				<view class="section-head">
 					<text class="section-title">见面地点</text>
 					<view class="map-link" @click="chooseLocation">
-						<text class="map-text">⌖ 地图选点 〉</text>
+						<view class="map-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/search/location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image><text class="map-text">地图选点</text><image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image></view>
 					</view>
 				</view>
 				<text class="location-name">{{ order.locationName }}</text>
 				<text class="location-address">{{ order.locationAddress }}</text>
 				<view class="location-tag-row">
 					<view class="location-tag">
-						<text class="location-tag-text">♧ 公共经营场所</text>
+						<view class="location-tag-row-inner" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-public-place.png" mode="aspectFit" style="width: 26rpx; height: 26rpx;"></image><text class="location-tag-text">公共经营场所</text></view>
 					</view>
 					<text class="location-tip">到店前台集合</text>
 				</view>
 				<view class="notice-row">
-					<text class="notice-icon">♢</text>
+					<image class="ui-icon notice-icon" src="/static/ui/icon-safety-coral.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 					<text class="notice-text">{{ order.locationTip }}</text>
 				</view>
 			</view>
@@ -94,120 +94,669 @@
 			</view>
 
 			<view class="section-card">
-				<text class="section-title">金额明细</text>
+				<view class="amount-head-row">
+					<text class="section-title">金额明细</text>
+					<text v-if="quoting" class="quote-loading-text">金额计算中…</text>
+					<text v-else-if="quoteError.length > 0" class="quote-error-text" @click="loadQuote">{{ quoteError }}，点此重试</text>
+				</view>
+				<view class="coupon-select-row" @click="openCouponPicker">
+					<text class="amount-label">优惠券</text>
+					<view class="coupon-select-right">
+						<text class="coupon-select-value" :class="selectedCouponNo.length > 0 ? 'coupon-select-value-active' : ''">{{ couponDisplayText }}</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
+					</view>
+				</view>
 				<view class="amount-row">
-					<text class="amount-label">服务价格（¥80 × 2小时）</text>
-					<text class="amount-value">¥160.00</text>
+					<text class="amount-label">服务价格</text>
+					<text class="amount-value">{{ order.originalAmountLabel }}</text>
+				</view>
+				<view v-if="order.discountAmountMinor > 0" class="amount-row">
+					<text class="amount-label">优惠抵扣</text>
+					<text class="amount-value discount-value">-{{ discountLabel }}</text>
 				</view>
 				<view class="amount-row">
 					<text class="amount-label">平台服务费</text>
-					<text class="amount-value">¥8.00</text>
+					<text class="amount-value">{{ order.platformFeeLabel }}</text>
 				</view>
 				<view class="amount-divider"></view>
 				<view class="amount-row total-row">
 					<text class="total-label">应付总额</text>
-					<text class="total-value">¥168.00</text>
+					<text class="total-value">{{ quoting ? '计算中…' : order.totalAmountLabel }}</text>
 				</view>
 				<text class="amount-note">已含球台费，无需到店另付。服务费含交易保障。</text>
 			</view>
 
 			<view class="section-card payment-card">
 				<text class="section-title">支付方式</text>
-				<view class="payment-option" :class="paymentMethod == '微信支付' ? 'payment-active' : ''" @click="paymentMethod = '微信支付'">
-					<image class="payment-image" src="/static/payment/wechat.png" mode="aspectFit"></image>
-					<view class="payment-copy">
-						<text class="payment-name">微信支付</text>
-						<text class="payment-desc">推荐使用 · 安全快捷</text>
-					</view>
-					<view class="radio" :class="paymentMethod == '微信支付' ? 'radio-active' : ''">{{ paymentMethod == '微信支付' ? '✓' : '' }}</view>
-				</view>
-				<view class="payment-option" :class="paymentMethod == '支付宝' ? 'payment-active' : ''" @click="paymentMethod = '支付宝'">
-					<image class="payment-image" src="/static/payment/alipay.png" mode="aspectFit"></image>
-					<view class="payment-copy">
-						<text class="payment-name">支付宝</text>
-						<text class="payment-desc">支付宝安全支付</text>
-					</view>
-					<view class="radio" :class="paymentMethod == '支付宝' ? 'radio-active' : ''">{{ paymentMethod == '支付宝' ? '✓' : '' }}</view>
-				</view>
-				<view class="payment-option payment-option-last" :class="paymentMethod == '余额支付' ? 'payment-active' : ''" @click="paymentMethod = '余额支付'">
+				<view class="payment-option" :class="paymentMethodCode == 'BALANCE' ? 'payment-active' : ''" @click="selectPaymentMethod('BALANCE', '余额支付')">
 					<image class="payment-image" src="/static/payment/balance.png" mode="aspectFit"></image>
 					<view class="payment-copy">
 						<text class="payment-name">余额支付</text>
-						<text class="payment-desc">可用余额 ¥286.00</text>
+						<text class="payment-desc">可用余额 ¥{{ order.availableAmount }}</text>
 					</view>
-					<view class="radio" :class="paymentMethod == '余额支付' ? 'radio-active' : ''">{{ paymentMethod == '余额支付' ? '✓' : '' }}</view>
+					<view class="radio" :class="paymentMethodCode == 'BALANCE' ? 'radio-active' : ''"><image v-if="paymentMethodCode == 'BALANCE'" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
+				</view>
+				<view class="payment-option" :class="paymentMethodCode == 'WECHAT_APP' ? 'payment-active' : ''" @click="selectPaymentMethod('WECHAT_APP', '微信支付')">
+					<image class="payment-image" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+					<view class="payment-copy">
+						<text class="payment-name">微信支付</text>
+						<text class="payment-desc">使用微信完成安全支付</text>
+					</view>
+					<view class="radio" :class="paymentMethodCode == 'WECHAT_APP' ? 'radio-active' : ''"><image v-if="paymentMethodCode == 'WECHAT_APP'" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
+				</view>
+				<view class="payment-option payment-option-last" :class="paymentMethodCode == 'ALIPAY_APP' ? 'payment-active' : ''" @click="selectPaymentMethod('ALIPAY_APP', '支付宝支付')">
+					<image class="payment-image" src="/static/ui/icon-alipay.png" mode="aspectFit"></image>
+					<view class="payment-copy">
+						<text class="payment-name">支付宝支付</text>
+						<text class="payment-desc">使用支付宝完成安全支付</text>
+					</view>
+					<view class="radio" :class="paymentMethodCode == 'ALIPAY_APP' ? 'radio-active' : ''"><image v-if="paymentMethodCode == 'ALIPAY_APP'" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
 				</view>
 			</view>
 
 			<view class="agreement-row" @click="agreed = !agreed">
-				<view class="checkbox">{{ agreed ? '✓' : '' }}</view>
+				<view class="checkbox"><image v-if="agreed" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
 				<text class="agreement-text">我已阅读并同意《用户服务协议》、《下单须知》及《取消与退款规则》</text>
 			</view>
 			<view class="bottom-space"></view>
 		</view>
 		</scroll-view>
 
+		<view v-if="showSlotPicker" class="slot-overlay" @click="showSlotPicker = false">
+			<view class="slot-panel" @click.stop="noop">
+				<view class="slot-panel-head">
+					<text class="slot-panel-title">选择预约时间</text>
+					<view class="slot-panel-close" @click="showSlotPicker = false">
+						<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
+					</view>
+				</view>
+				<scroll-view class="slot-panel-scroll" direction="vertical" :show-scrollbar="false">
+					<view v-if="slotOptions.length == 0" class="slot-empty">
+						<text class="slot-empty-text">当天暂无可预约时间</text>
+					</view>
+					<view v-else>
+						<view v-for="slot in slotOptions" :key="slot.id" class="slot-option" :class="selectedSlotId == slot.id ? 'slot-option-active' : ''" @click="selectSlot(slot)">
+							<text class="slot-option-time">{{ slotTimeLabel(slot) }}</text>
+							<text class="slot-option-service">{{ slot.serviceTitle.length > 0 ? slot.serviceTitle : '可预约' }}</text>
+						</view>
+					</view>
+				</scroll-view>
+			</view>
+		</view>
+
 		<view class="submit-bar">
 			<view class="submit-total">
 				<text class="submit-total-label">合计（含服务费）</text>
-				<text class="submit-total-value">¥168.00</text>
+				<text class="submit-total-value">{{ order.totalAmountLabel }}</text>
 			</view>
-			<view class="submit-button" @click="submitPayment">
-				<text class="submit-lock">♧</text>
-				<text class="submit-text">确认支付</text>
+			<view class="submit-button" :class="submitting || quoting ? 'submit-disabled' : ''" @click="submitPayment">
+				<image class="submit-lock-image" src="/static/ui/icon-pay-lock.png" mode="aspectFit"></image>
+				<text class="submit-text">{{ submitting ? '处理中...' : (quoting ? '金额计算中...' : '确认支付') }}</text>
+			</view>
+		</view>
+
+		<view v-if="showCouponPicker" class="coupon-overlay">
+			<view class="coupon-mask" @click="showCouponPicker = false"></view>
+			<view class="coupon-panel">
+				<view class="coupon-panel-head">
+					<text class="coupon-panel-title">选择优惠券</text>
+					<view class="coupon-panel-close" @click="showCouponPicker = false">
+						<text class="coupon-panel-close-text">×</text>
+					</view>
+				</view>
+				<scroll-view class="coupon-panel-scroll" direction="vertical" :show-scrollbar="false">
+					<view class="coupon-option" :class="selectedCouponNo.length == 0 ? 'coupon-option-active' : ''" @click="selectCoupon('')">
+						<view class="coupon-option-main">
+							<text class="coupon-option-title">不使用优惠券</text>
+							<text class="coupon-option-desc">按原价结算</text>
+						</view>
+						<image v-if="selectedCouponNo.length == 0" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+					</view>
+					<view v-for="coupon in availableCoupons" :key="coupon.id" class="coupon-option" :class="selectedCouponNo == coupon.id ? 'coupon-option-active' : ''" @click="selectCoupon(coupon.id)">
+						<view class="coupon-option-main">
+							<text class="coupon-option-title">{{ coupon.title }}</text>
+							<text class="coupon-option-desc">{{ coupon.threshold }} · {{ coupon.dateRange }}</text>
+						</view>
+						<view class="coupon-option-right">
+							<text class="coupon-option-amount">-{{ coupon.amount }}</text>
+							<image v-if="selectedCouponNo == coupon.id" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+						</view>
+					</view>
+					<view v-if="availableCoupons.length == 0" class="coupon-empty">
+						<text class="coupon-empty-text">{{ couponsLoading ? '加载中...' : '暂无可用优惠券' }}</text>
+					</view>
+					<view class="coupon-panel-space"></view>
+				</scroll-view>
 			</view>
 		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
-	import { getOrderDraft, submitOrder } from '../../services/service-container.uts'
-	import type { OrderDraft } from '../../types/models.uts'
+	import {
+		createBookingOrder,
+		getCouponsData,
+		getProviderAvailability,
+		getProviderDetail,
+		getWalletData,
+		payBookingOrder,
+		quoteBookingOrder
+	} from '../../services/service-container.uts'
+	import type {
+		BookingDateOption,
+		BookingDraft,
+		BookingOrderResult,
+		CouponItem,
+		CouponListResult,
+		OrderQuoteResult,
+		ProviderAvailabilityItem,
+		ProviderAvailabilityListResult,
+		ProviderPublicDetailResult,
+		WalletLoadResult
+	} from '../../types/models.uts'
 
-	const order = ref<OrderDraft>(getOrderDraft('service-billiards-001'))
-	const selectedDate = ref('17')
-	const paymentMethod = ref('微信支付')
+	function emptyBookingDraft(): BookingDraft {
+		return {
+			providerId: '',
+			providerName: '',
+			providerAvatar: '',
+			serviceId: '',
+			serviceTitle: '',
+			serviceVersion: 0,
+			servicePrice: '价格待定',
+			servicePriceLabel: '价格待定',
+			originalAmountLabel: '待计算',
+			duration: '',
+			format: '',
+			locationName: '公共场所见面',
+			locationAddress: '具体地点由服务者确认',
+			locationTip: '请在公共场所见面',
+			selectedSlotId: '',
+			selectedSlotVersion: 0,
+			selectedDate: '',
+			selectedTime: '',
+			timeRange: '请选择预约时间',
+			availableAmount: '0.00',
+			currency: 'CNY',
+			originalAmountMinor: 0,
+			discountAmountMinor: 0,
+			platformFeeAmountMinor: 0,
+			payableAmountMinor: 0,
+			totalAmountLabel: '金额待计算',
+			platformFeeLabel: '待计算',
+			note: '',
+			locationSelectionToken: ''
+		}
+	}
+
+	const order = ref<BookingDraft>(emptyBookingDraft())
+	const bookingDates = ref<BookingDateOption[]>([])
+	const availableSlots = ref<ProviderAvailabilityItem[]>([])
+	const slotOptions = ref<ProviderAvailabilityItem[]>([])
+	const selectedDate = ref('')
+	const selectedSlotId = ref('')
+	const dateSectionLabel = ref('')
+	const showSlotPicker = ref(false)
+	const paymentMethod = ref('余额支付')
+	const paymentMethodCode = ref('BALANCE')
 	const agreed = ref(true)
 	const note = ref('')
+	const loading = ref(false)
+	const submitting = ref(false)
+	const errorText = ref('')
+	const selectedLocationLatitude = ref(0)
+	const selectedLocationLongitude = ref(0)
+	const locationSelectionToken = ref('')
 
-	const dates = [
-		{ label: '明天 周六', value: '17' },
-		{ label: '周日', value: '18' },
-		{ label: '周一', value: '19' },
-		{ label: '周二', value: '20' }
-	]
+	function pad(value: number): string {
+		return value < 10 ? '0' + value.toString() : value.toString()
+	}
+
+	function apiTime(value: string): string {
+		if (value.length == 0) {
+			return ''
+		}
+		const date = new Date(value)
+		return pad(date.getHours()) + ':' + pad(date.getMinutes())
+	}
+
+	function dateFromToday(offsetDays: number): string {
+		const value = new Date()
+		value.setDate(value.getDate() + offsetDays)
+		return value.getFullYear().toString() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate())
+	}
+
+	function moneyText(minor: number, currency: string): string {
+		const symbol = currency == 'CNY' || currency.length == 0 ? '¥' : currency + ' '
+		return symbol + (minor / 100).toFixed(2)
+	}
+
+	function dateLabel(date: string): string {
+		const value = new Date(date + 'T00:00:00')
+		const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+		return weekdays[value.getDay() == 0 ? 6 : value.getDay() - 1]
+	}
+
+	function dateOptionLabel(index: number, date: string): string {
+		if (index == 0) {
+			return '今天'
+		}
+		if (index == 1) {
+			return '明天'
+		}
+		return dateLabel(date)
+	}
+
+	function slotTimeLabel(slot: ProviderAvailabilityItem): string {
+		return apiTime(slot.startAt) + ' - ' + apiTime(slot.endAt)
+	}
+
+	function dateValue(date: string): string {
+		return Number(date.substring(8, 10)).toString()
+	}
+
+	function dateSection(date: string): string {
+		return date.substring(0, 4) + '年' + Number(date.substring(5, 7)).toString() + '月'
+	}
+
+	function initializeBookingDates() {
+		const options: BookingDateOption[] = []
+		for (let i = 0; i < 7; i++) {
+			const date = dateFromToday(i)
+			options.push({
+				label: dateOptionLabel(i, date),
+				value: dateValue(date),
+				date: date
+			})
+		}
+		bookingDates.value = options
+		selectedDate.value = dateFromToday(0)
+		dateSectionLabel.value = dateSection(selectedDate.value)
+	}
+
+	function clearSlotSelection() {
+		selectedSlotId.value = ''
+		order.value.selectedSlotId = ''
+		order.value.selectedSlotVersion = 0
+		order.value.selectedDate = ''
+		order.value.selectedTime = ''
+		order.value.timeRange = '请选择预约时间'
+		order.value.originalAmountLabel = '待计算'
+		order.value.platformFeeLabel = '待计算'
+		order.value.totalAmountLabel = '金额待计算'
+		order.value.originalAmountMinor = 0
+		order.value.discountAmountMinor = 0
+		order.value.platformFeeAmountMinor = 0
+		order.value.payableAmountMinor = 0
+		order.value = draftCopy(order.value)
+	}
+
+	function loadAvailabilityForDate(date: string) {
+		clearSlotSelection()
+		loading.value = true
+		getProviderAvailability(order.value.providerId, date, '', '', order.value.serviceId).then((availabilityResult: ProviderAvailabilityListResult) => {
+			loading.value = false
+			if (!availabilityResult.ok) {
+				errorText.value = availabilityResult.message
+				slotOptions.value = []
+				return
+			}
+			errorText.value = ''
+			const options: ProviderAvailabilityItem[] = []
+			for (let i = 0; i < availabilityResult.items.length; i++) {
+				const item = availabilityResult.items[i]
+				if (item.status == 'OPEN' && (item.serviceId.length == 0 || item.serviceId == order.value.serviceId)) {
+					options.push(item)
+				}
+			}
+			slotOptions.value = options
+		})
+	}
+
+	function buildSlotOptions(date: string) {
+		const options: ProviderAvailabilityItem[] = []
+		slotOptions.value = options
+	}
+
+	function selectDateOption(option: BookingDateOption) {
+		selectedDate.value = option.date
+		dateSectionLabel.value = dateSection(option.date)
+		loadAvailabilityForDate(option.date)
+	}
+
+	function selectSlot(slot: ProviderAvailabilityItem) {
+		selectedSlotId.value = slot.id
+		order.value.selectedSlotId = slot.id
+		order.value.selectedSlotVersion = slot.version
+		order.value.selectedDate = slot.startAt.substring(0, 10)
+		order.value.selectedTime = apiTime(slot.startAt)
+		order.value.timeRange = apiTime(slot.startAt) + ' - ' + apiTime(slot.endAt)
+		showSlotPicker.value = false
+		loadQuote()
+	}
+
+	// ===== 优惠券选择（报价/下单均实时携带 coupon_no） =====
+	const quoting = ref(false)
+	const quoteError = ref('')
+	const selectedCouponNo = ref('')
+	const couponName = ref('')
+	const discountLabel = ref('')
+	const couponDisplayText = ref('选择优惠券')
+	const availableCoupons = ref<CouponItem[]>([])
+	const couponsLoading = ref(false)
+	const couponsLoaded = ref(false)
+	const showCouponPicker = ref(false)
+
+	// 显式构造新对象再赋值：确保金额/券状态变更必定触发渲染
+	function draftCopy(source: BookingDraft): BookingDraft {
+		return {
+			providerId: source.providerId,
+			providerName: source.providerName,
+			providerAvatar: source.providerAvatar,
+			serviceId: source.serviceId,
+			serviceTitle: source.serviceTitle,
+			serviceVersion: source.serviceVersion,
+			servicePrice: source.servicePrice,
+			servicePriceLabel: source.servicePriceLabel,
+			originalAmountLabel: source.originalAmountLabel,
+			duration: source.duration,
+			format: source.format,
+			locationName: source.locationName,
+			locationAddress: source.locationAddress,
+			locationTip: source.locationTip,
+			selectedSlotId: source.selectedSlotId,
+			selectedSlotVersion: source.selectedSlotVersion,
+			selectedDate: source.selectedDate,
+			selectedTime: source.selectedTime,
+			timeRange: source.timeRange,
+			availableAmount: source.availableAmount,
+			currency: source.currency,
+			originalAmountMinor: source.originalAmountMinor,
+			discountAmountMinor: source.discountAmountMinor,
+			platformFeeAmountMinor: source.platformFeeAmountMinor,
+			payableAmountMinor: source.payableAmountMinor,
+			totalAmountLabel: source.totalAmountLabel,
+			platformFeeLabel: source.platformFeeLabel,
+			note: source.note,
+			locationSelectionToken: source.locationSelectionToken
+		}
+	}
+
+	function couponMoney(minor: number): string {
+		return '¥' + (minor / 100).toFixed(2)
+	}
+
+	function couponDateOnly(value: string): string {
+		return value.length >= 10 ? value.substring(0, 10) : value
+	}
+
+	function loadAvailableCoupons() {
+		if (couponsLoaded.value || couponsLoading.value) {
+			return
+		}
+		couponsLoading.value = true
+		getCouponsData('AVAILABLE', 1, 50).then((result: CouponListResult) => {
+			couponsLoading.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			couponsLoaded.value = true
+			const items: CouponItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				const coupon = result.items[i]
+				items.push({
+					id: coupon.couponNo,
+					amount: couponMoney(coupon.discountAmountMinor),
+					threshold: coupon.minSpendAmountMinor > 0 ? '满 ' + couponMoney(coupon.minSpendAmountMinor) + ' 可用' : '无门槛',
+					title: coupon.name.length > 0 ? coupon.name : '优惠券',
+					scope: coupon.scopeTypeText.length > 0 ? coupon.scopeTypeText : '全场通用',
+					dateRange: '至 ' + couponDateOnly(coupon.validTo),
+					status: coupon.statusText.length > 0 ? coupon.statusText : '可使用'
+				})
+			}
+			availableCoupons.value = items
+			couponDisplayText.value = selectedCouponNo.value.length > 0 ? couponName.value : (items.length > 0 ? '未使用' : '暂无可用')
+		})
+	}
+
+	function openCouponPicker() {
+		loadAvailableCoupons()
+		showCouponPicker.value = true
+	}
+
+	function selectCoupon(couponNo: string) {
+		selectedCouponNo.value = couponNo
+		showCouponPicker.value = false
+		if (couponNo.length == 0) {
+			couponName.value = ''
+			couponDisplayText.value = availableCoupons.value.length > 0 ? '未使用' : '暂无可用'
+		} else {
+			// 先本地即时回显选中券名，再以试算结果校准
+			let name = '已选'
+			for (let i = 0; i < availableCoupons.value.length; i++) {
+				if (availableCoupons.value[i].id == couponNo) {
+					name = availableCoupons.value[i].title
+					break
+				}
+			}
+			couponName.value = name
+			couponDisplayText.value = name
+		}
+		// 选择后立即重新试算金额（服务端为准）
+		loadQuote()
+	}
+
+	function applyCouponSelection(name: string) {
+		if (selectedCouponNo.value.length > 0) {
+			if (name.length > 0) {
+				couponName.value = name
+			}
+			couponDisplayText.value = name.length > 0 ? name : (couponName.value.length > 0 ? couponName.value : '已选')
+		}
+	}
+
+	function loadQuote() {
+		if (order.value.serviceId.length == 0 || order.value.selectedSlotId.length == 0) {
+			return
+		}
+		quoting.value = true
+		quoteError.value = ''
+		quoteBookingOrder(order.value.serviceId, order.value.selectedSlotId, selectedCouponNo.value).then((result: OrderQuoteResult) => {
+			quoting.value = false
+			if (!result.ok || result.quote == null) {
+				// 用券报价失败（如未达门槛/已失效）：提示原因并回退为不用券重新试算
+				if (selectedCouponNo.value.length > 0) {
+					uni.showToast({
+						title: result.message.length > 0 ? result.message : '优惠券不可用，已为你取消使用',
+						position: 'bottom',
+						icon: 'none'
+					})
+					selectedCouponNo.value = ''
+					couponName.value = ''
+					couponDisplayText.value = availableCoupons.value.length > 0 ? '未使用' : '暂无可用'
+					loadQuote()
+					return
+				}
+				quoteError.value = result.message.length > 0 ? result.message : '报价失败'
+				order.value.totalAmountLabel = '报价失败'
+				order.value.platformFeeLabel = '待计算'
+				order.value = draftCopy(order.value)
+				return
+			}
+			const quote = result.quote
+			// 选了券但服务端未产生优惠：提示并自动取消用券，避免“看着选了其实没减”
+			if (selectedCouponNo.value.length > 0 && quote.discountAmountMinor <= 0) {
+				uni.showToast({
+					title: '该优惠券本单不可用，已为你取消使用',
+					position: 'bottom',
+					icon: 'none'
+				})
+				selectedCouponNo.value = ''
+				couponName.value = ''
+				couponDisplayText.value = availableCoupons.value.length > 0 ? '未使用' : '暂无可用'
+				loadQuote()
+				return
+			}
+			order.value.currency = quote.currency
+			order.value.serviceVersion = quote.serviceVersion
+			order.value.selectedSlotVersion = quote.slotVersion
+			order.value.originalAmountMinor = quote.originalAmountMinor
+			order.value.discountAmountMinor = quote.discountAmountMinor
+			discountLabel.value = moneyText(quote.discountAmountMinor, quote.currency)
+			applyCouponSelection(quote.discountName)
+			order.value.platformFeeAmountMinor = quote.platformFeeAmountMinor
+			order.value.payableAmountMinor = quote.payableAmountMinor
+			order.value.servicePrice = moneyText(quote.hourlyAmountMinor, quote.currency) + '/小时'
+			order.value.servicePriceLabel = order.value.servicePrice
+			order.value.originalAmountLabel = moneyText(quote.originalAmountMinor, quote.currency)
+			order.value.duration = quote.bookingUnitCount.toString() + '小时'
+			order.value.platformFeeLabel = moneyText(quote.platformFeeAmountMinor, quote.currency)
+			// payable_display 不带货币符号（如 "58.00"），统一用 moneyText 保证带 ¥ 显示
+			order.value.totalAmountLabel = moneyText(quote.payableAmountMinor, quote.currency)
+			order.value = draftCopy(order.value)
+		})
+	}
+
+	onShow(() => {
+		restoreSelectedLocation()
+	})
 
 	onLoad((options) => {
+		if (options == null) {
+			return
+		}
 		const serviceId = options['serviceId'] as string
-		order.value = getOrderDraft(serviceId != null && serviceId.length > 0 ? decodeURIComponent(serviceId) : 'service-billiards-001')
+		const providerId = options['providerId'] as string
+		const serviceVersion = options['serviceVersion'] as string
+		if (serviceId != null) {
+			order.value.serviceId = decodeURIComponent(serviceId)
+		}
+		if (providerId != null) {
+			order.value.providerId = decodeURIComponent(providerId)
+		}
+		if (serviceVersion != null && serviceVersion.length > 0) {
+			order.value.serviceVersion = Number(serviceVersion)
+		}
+		const price = options['servicePrice'] as string
+		if (price != null && price.length > 0) {
+			order.value.servicePrice = decodeURIComponent(price)
+			order.value.servicePriceLabel = decodeURIComponent(price)
+		}
+		const title = options['serviceTitle'] as string
+		if (title != null && title.length > 0) {
+			order.value.serviceTitle = decodeURIComponent(title)
+		}
+		const duration = options['serviceDuration'] as string
+		if (duration != null && duration.length > 0) {
+			order.value.duration = decodeURIComponent(duration)
+		}
+		const format = options['serviceFormat'] as string
+		if (format != null && format.length > 0) {
+			order.value.format = decodeURIComponent(format)
+		}
+		const providerName = options['providerName'] as string
+		if (providerName != null && providerName.length > 0) {
+			order.value.providerName = decodeURIComponent(providerName)
+		}
+		const providerAvatar = options['providerAvatar'] as string
+		if (providerAvatar != null && providerAvatar.length > 0) {
+			order.value.providerAvatar = decodeURIComponent(providerAvatar)
+		}
+		loadBooking()
 	})
+
+	function loadBooking() {
+		if (order.value.providerId.length == 0 || order.value.serviceId.length == 0) {
+			errorText.value = '缺少服务者或服务信息'
+			return
+		}
+		loading.value = true
+		getProviderDetail(order.value.providerId).then((providerResult: ProviderPublicDetailResult) => {
+			if (providerResult.ok && providerResult.provider != null) {
+				const provider = providerResult.provider
+				order.value.providerName = provider.providerName
+				order.value.providerAvatar = provider.avatar
+				for (let i = 0; i < provider.services.length; i++) {
+					if (provider.services[i].id == order.value.serviceId) {
+						order.value.serviceTitle = provider.services[i].title
+						order.value.servicePrice = provider.services[i].price
+						order.value.servicePriceLabel = provider.services[i].price
+						order.value.duration = provider.services[i].duration
+						order.value.format = provider.services[i].format
+						if (provider.services[i].version > 0) {
+							order.value.serviceVersion = provider.services[i].version
+						}
+						break
+					}
+				}
+			}
+			initializeBookingDates()
+			loadAvailabilityForDate(dateFromToday(0))
+				getWalletData().then((walletResult: WalletLoadResult) => {
+					loading.value = false
+					if (walletResult.ok && walletResult.summary != null) {
+						order.value.availableAmount = walletResult.summary.availableAmount
+					}
+				})
+		})
+	}
 
 	function onNoteInput(event: InputEvent) {
 		note.value = event.detail.value
+		order.value.note = note.value
 	}
 
 	function chooseTime() {
-		uni.showToast({
-			title: '时间段选择将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
+		showSlotPicker.value = true
+	}
+
+	function selectSlotFromPicker(slot: ProviderAvailabilityItem) {
+		selectSlot(slot)
 	}
 
 	function chooseLocation() {
-		uni.showToast({
-			title: '地图选点将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		const latitude = selectedLocationLatitude.value != 0 ? selectedLocationLatitude.value.toString() : ''
+		const longitude = selectedLocationLongitude.value != 0 ? selectedLocationLongitude.value.toString() : ''
+		let url = '/pages/location/pick'
+		if (latitude.length > 0 && longitude.length > 0) {
+			url += '?latitude=' + latitude + '&longitude=' + longitude
+		}
+		uni.navigateTo({
+			url: url
 		})
 	}
 
+	function restoreSelectedLocation() {
+		const raw = uni.getStorageSync('faceto.selected-location')
+		if (typeof raw != 'string' || raw.length == 0) {
+			return
+		}
+		try {
+			const selection = JSON.parse(raw) as LocationSelection
+			order.value.locationName = selection.name.length > 0 ? selection.name : '已选择见面地点'
+			order.value.locationAddress = selection.address
+			selectedLocationLatitude.value = selection.latitude
+			selectedLocationLongitude.value = selection.longitude
+			locationSelectionToken.value = selection.locationSelectionToken
+			order.value.locationSelectionToken = selection.locationSelectionToken
+			uni.removeStorageSync('faceto.selected-location')
+		} catch (e) {
+			uni.removeStorageSync('faceto.selected-location')
+		}
+	}
+
 	function openService() {
-		uni.showToast({
-			title: '客服能力将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/help/help'
 		})
+	}
+
+	function noop() {
 	}
 
 	function goBack() {
@@ -221,7 +770,80 @@
 		})
 	}
 
+	function selectPaymentMethod(code: string, label: string) {
+		paymentMethodCode.value = code
+		paymentMethod.value = label
+	}
+
+	function navigatePaymentResult(status: string, createResult: BookingOrderResult, message: string) {
+		uni.hideLoading()
+		const amount = createResult.payableAmountMinor > 0 ? createResult.payableAmountMinor : order.value.payableAmountMinor
+		uni.navigateTo({
+			url: '/pages/payment/result?status=' + status + '&orderId=' + encodeURIComponent(createResult.orderNo) + '&method=' + encodeURIComponent(paymentMethod.value) + '&amount=' + amount.toString() + '&serviceTitle=' + encodeURIComponent(order.value.serviceTitle) + '&providerName=' + encodeURIComponent(order.value.providerName) + '&providerAvatar=' + encodeURIComponent(order.value.providerAvatar) + '&servicePrice=' + encodeURIComponent(order.value.servicePrice) + '&duration=' + encodeURIComponent(order.value.duration) + '&timeRange=' + encodeURIComponent(order.value.timeRange) + '&couponName=' + encodeURIComponent(selectedCouponNo.value.length > 0 ? couponName.value : '') + '&discountAmount=' + encodeURIComponent(selectedCouponNo.value.length > 0 ? discountLabel.value : '') + '&message=' + encodeURIComponent(message)
+		})
+	}
+
+	// uni.requestPayment 的 orderInfo 必须是字符串；
+	// 后端 client_payload 可能是对象（UTSJSONObject），需要序列化，直接传对象会触发类型转换崩溃
+	function normalizeOrderInfo(value: any): string {
+		if (value == null) {
+			return ''
+		}
+		if (typeof value == 'string') {
+			return value
+		}
+		try {
+			// 支付宝 payload 为 { order_string: "app_id=...&sign=..." }，必须取内部订单串；
+			// 微信 payload 为参数对象，整体序列化为 JSON 字符串传给 SDK
+			const orderString = value['order_string']
+			if (orderString != null && typeof orderString == 'string' && orderString.length > 0) {
+				return orderString
+			}
+			return JSON.stringify(value)
+		} catch (error) {
+			console.log('payment orderInfo serialize error', error)
+			return ''
+		}
+	}
+
+	function requestNativePayment(payload: any, createResult: BookingOrderResult) {
+		if (payload == null) {
+			submitting.value = false
+			navigatePaymentResult('failed', createResult, '支付参数为空')
+			return
+		}
+		// 按支付方式调起对应客户端支付 SDK
+		const provider = paymentMethodCode.value == 'ALIPAY_APP' ? 'alipay' : 'wxpay'
+		uni.hideLoading()
+		const orderInfo = normalizeOrderInfo(payload)
+		uni.requestPayment({
+			provider: provider,
+			orderInfo: orderInfo,
+			success: () => {
+				submitting.value = false
+				navigatePaymentResult('success', createResult, paymentMethod.value + '成功')
+			},
+			fail: (error) => {
+				submitting.value = false
+				const fallback = paymentMethod.value + '未完成'
+				const message = error.errMsg != null ? error.errMsg.toString() : fallback
+				navigatePaymentResult('failed', createResult, message)
+			}
+		})
+	}
+
 	function submitPayment() {
+		if (quoting.value) {
+			uni.showToast({
+				title: '金额计算中，请稍候',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (submitting.value) {
+			return
+		}
 		if (!agreed.value) {
 			uni.showToast({
 				title: '请先阅读并同意相关协议',
@@ -230,16 +852,67 @@
 			})
 			return
 		}
-		const result = submitOrder(order.value.orderId, paymentMethod.value)
-		if (!result.ok) {
-			uni.navigateTo({
-				url: '/pages/payment/result?status=failed&orderId=' + encodeURIComponent(order.value.orderId)
+		if (order.value.selectedSlotId.length == 0) {
+			uni.showToast({
+				title: '请选择预约时间',
+				position: 'bottom',
+				icon: 'none'
 			})
 			return
 		}
-		uni.navigateTo({
-			url: '/pages/payment/result?status=success&orderId=' + encodeURIComponent(order.value.orderId) + '&method=' + encodeURIComponent(paymentMethod.value)
+		if (locationSelectionToken.value.length == 0 || order.value.locationSelectionToken.length == 0) {
+			uni.showToast({
+				title: '请先通过地图选择见面地点',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (order.value.serviceVersion < 1 || order.value.selectedSlotVersion < 1) {
+			uni.showToast({
+				title: '服务或时段信息已变化，请刷新后重试',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		submitting.value = true
+		uni.showLoading({
+			title: '正在创建订单…'
 		})
+		createBookingOrder(
+			order.value.serviceId,
+			order.value.selectedSlotId,
+			note.value,
+			order.value.serviceVersion,
+			order.value.selectedSlotVersion,
+			locationSelectionToken.value,
+			selectedCouponNo.value
+		).then((createResult: BookingOrderResult) => {
+			if (!createResult.ok) {
+				submitting.value = false
+				uni.navigateTo({
+					url: '/pages/payment/result?status=failed&orderId=&message=' + encodeURIComponent(createResult.message)
+				})
+				return
+			}
+				uni.showLoading({
+					title: '正在发起支付…'
+				})
+				payBookingOrder(createResult.orderNo, createResult.version, paymentMethodCode.value).then((payResult: BookingOrderResult) => {
+					if (!payResult.ok) {
+						submitting.value = false
+						navigatePaymentResult('failed', createResult, payResult.message)
+						return
+					}
+					if (payResult.paymentAction == 'NATIVE_PAY') {
+						requestNativePayment(payResult.paymentPayload, createResult)
+						return
+					}
+					submitting.value = false
+					navigatePaymentResult('success', createResult, payResult.message)
+				})
+			})
 	}
 </script>
 
@@ -281,6 +954,11 @@
 		color: #253047;
 	}
 
+	.nav-support-icon {
+		width: 26px;
+		height: 26px;
+	}
+
 	.nav-title {
 		font-size: 20px;
 		font-weight: 700;
@@ -298,8 +976,8 @@
 	}
 
 	.trust-icon {
-		font-size: 22px;
-		color: $facetof-color-primary;
+		width: 22px;
+		height: 22px;
 	}
 
 	.trust-copy {
@@ -331,16 +1009,16 @@
 	}
 
 	.service-image {
-		width: 110px;
-		height: 110px;
-		border-radius: 14px;
+		width: 160rpx;
+		height: 160rpx;
+		border-radius: 24rpx;
 	}
 
 	.service-main {
 		position: absolute;
-		left: 142px;
+		left: 210rpx;
 		right: 12px;
-		top: 22px;
+		top: 30rpx;
 	}
 
 	.service-title {
@@ -383,7 +1061,7 @@
 	}
 
 	.price-value {
-		font-size: 22px;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: $facetof-color-primary;
 	}
@@ -426,12 +1104,14 @@
 		width: 100%;
 		height: 92px;
 		margin-top: 14px;
+		display: flex;
+		flex-direction: row;
 	}
 
 	.date-row {
 		flex-direction: row;
 		flex-shrink: 0;
-		min-width: 380px;
+		width: 622rpx;
 	}
 
 	.date-item {
@@ -490,7 +1170,7 @@
 
 	.time-value {
 		flex: 1;
-		font-size: 18px;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: #253047;
 	}
@@ -599,6 +1279,170 @@
 		color: #A1958F;
 	}
 
+	.amount-head-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.quote-loading-text {
+		font-size: 24rpx;
+		color: #FD5A6B;
+	}
+
+	.quote-error-text {
+		font-size: 24rpx;
+		color: #FD5A6B;
+	}
+
+	.coupon-select-row {
+		height: 88rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.coupon-select-right {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.coupon-select-value {
+		margin-right: 8rpx;
+		font-size: 26rpx;
+		color: #8D817B;
+	}
+
+	.coupon-select-value-active {
+		color: #FD5A6B;
+		font-weight: 600;
+	}
+
+	.discount-value {
+		color: #FD5A6B;
+	}
+
+	.coupon-overlay {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 120;
+	}
+
+	.coupon-mask {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(31, 26, 23, 0.55);
+	}
+
+	.coupon-panel {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		max-height: 760rpx;
+		padding-bottom: var(--uni-safe-area-inset-bottom);
+		background-color: #FFFFFF;
+		border-radius: 32rpx 32rpx 0 0;
+	}
+
+	.coupon-panel-head {
+		height: 100rpx;
+		padding: 0 32rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.coupon-panel-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.coupon-panel-close {
+		width: 64rpx;
+		height: 64rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.coupon-panel-close-text {
+		font-size: 40rpx;
+		color: #8D817B;
+	}
+
+	.coupon-panel-scroll {
+		max-height: 620rpx;
+	}
+
+	.coupon-option {
+		margin: 0 32rpx 20rpx;
+		padding: 26rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		background-color: #FFF7F3;
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: transparent;
+		border-radius: 20rpx;
+	}
+
+	.coupon-option-active {
+		border-color: #FD5A6B;
+		background-color: #FFF0EE;
+	}
+
+	.coupon-option-main {
+		flex: 1;
+		margin-right: 16rpx;
+		flex-direction: column;
+	}
+
+	.coupon-option-title {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.coupon-option-desc {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #8D817B;
+	}
+
+	.coupon-option-right {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.coupon-option-amount {
+		margin-right: 10rpx;
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.coupon-empty {
+		padding: 50rpx 32rpx;
+		align-items: center;
+	}
+
+	.coupon-empty-text {
+		font-size: 26rpx;
+		color: #8D817B;
+	}
+
+	.coupon-panel-space {
+		height: 30rpx;
+	}
+
 	.amount-row {
 		flex-direction: row;
 		align-items: center;
@@ -630,7 +1474,7 @@
 	}
 
 	.total-value {
-		font-size: 26px;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: $facetof-color-primary;
 	}
@@ -747,31 +1591,122 @@
 	}
 
 	.submit-total-value {
-		margin-top: 3px;
-		font-size: 26px;
+		margin-top: 4rpx;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: $facetof-color-primary;
 	}
 
 	.submit-button {
-		width: 230px;
-		height: 52px;
+		width: 346rpx;
+		height: 96rpx;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
 		background-color: $facetof-color-primary;
-		border-radius: 15px;
+		border-radius: 16rpx;
 	}
 
-	.submit-lock {
-		margin-right: 8px;
-		font-size: 17px;
-		color: #FFFFFF;
+	.submit-disabled {
+		opacity: 0.6;
+	}
+
+	.submit-lock-image {
+		width: 32rpx;
+		height: 32rpx;
+		margin-right: 14rpx;
 	}
 
 	.submit-text {
-		font-size: 18px;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: #FFFFFF;
+	}
+
+	.slot-overlay {
+		z-index: 90;
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.38);
+	}
+
+	.slot-panel {
+		height: 420px;
+		background-color: #FFFFFF;
+		border-radius: 24px 24px 0 0;
+	}
+
+	.slot-panel-head {
+		height: 56px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 18px;
+		border-bottom: 1px solid #F0E8E4;
+	}
+
+	.slot-panel-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.slot-panel-close {
+		width: 36px;
+		height: 36px;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.slot-panel-close-text {
+		font-size: 26px;
+		color: #8D817B;
+	}
+
+	.slot-panel-scroll {
+		flex: 1;
+		min-height: 0;
+		padding: 12px 18px;
+	}
+
+	.slot-empty {
+		padding: 35px 0;
+		align-items: center;
+	}
+
+	.slot-empty-text {
+		font-size: 13px;
+		color: #8D817B;
+	}
+
+	.slot-option {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 10px;
+		padding: 14px;
+		background-color: #FFF9F5;
+		border: 1px solid #F5DED5;
+		border-radius: 12px;
+	}
+
+	.slot-option-active {
+		background-color: #FFF1F2;
+		border-color: #FD5A6B;
+	}
+
+	.slot-option-time {
+		font-size: 15px;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.slot-option-service {
+		font-size: 11px;
+		color: #8D817B;
 	}
 </style>

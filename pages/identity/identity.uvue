@@ -16,7 +16,7 @@
 				<text class="identity-name">普通用户</text>
 				<text class="identity-desc">浏览服务、预约、聊天和收藏</text>
 			</view>
-			<view class="radio">{{ selected == 'user' ? '✓' : '' }}</view>
+			<view class="radio"><image v-if="selected == 'user'" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
 		</view>
 
 		<view
@@ -31,7 +31,7 @@
 				<text class="identity-name">服务者</text>
 				<text class="identity-desc">提交申请，通过审核后使用工作台</text>
 			</view>
-			<view class="radio">{{ selected == 'provider' ? '✓' : '' }}</view>
+			<view class="radio"><image v-if="selected == 'provider'" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
 		</view>
 
 		<view class="notice">

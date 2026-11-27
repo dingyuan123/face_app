@@ -1,0 +1,231 @@
+// 账号安全接口：安全信息查询、设置/修改登录密码、忘记密码重置、换绑手机号。
+// 路径常量集中在本文件；请求/响应按 OpenAPI 2026-11-24 版实现。
+import {
+  AccountSecurityData,
+  AccountSecurityResult,
+  PasswordChangeResult,
+  PasswordResetResult,
+  PhoneChangeConfirmResult,
+  PhoneChangeStartResult,
+  SecuritySmsResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+export const SECURITY_PATH = '/users/me/security/'
+export const PASSWORD_SMS_PATH = '/users/me/password/sms-code/'
+export const PASSWORD_CHANGE_PATH = '/users/me/password/'
+export const PASSWORD_FORGOT_SMS_PATH = '/auth/password/forgot/sms-code/'
+export const PASSWORD_RESET_PATH = '/auth/password/reset/'
+export const PHONE_CHANGE_PATH = '/users/me/phone-change/'
+export const PHONE_CHANGE_CONFIRM_PATH = '/users/me/phone-change/confirm/'
+
+function securityIdempotencyKey(prefix: string, seed: string): string {
+  return prefix + '-' + Date.now().toString() + '-' + seed
+}
+
+// 密码规则：8-64 位、同时包含字母和数字、禁止常见弱密码；返回错误文案，空串表示通过
+export function passwordStrengthError(password: string): string {
+  if (password.length < 8 || password.length > 64) {
+    return '密码长度需为 8-64 位'
+  }
+  let hasLetter = false
+  let hasDigit = false
+  for (let i = 0; i < password.length; i++) {
+    const ch = password.substring(i, i + 1)
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      hasLetter = true
+    }
+    if (ch >= '0' && ch <= '9') {
+      hasDigit = true
+    }
+  }
+  if (!hasLetter || !hasDigit) {
+    return '密码需同时包含字母和数字'
+  }
+  const weakPasswords = ['12345678', '123456789', '1234567890', '00000000', '11111111', '66666666', '88888888', 'password', 'password1', 'passw0rd', 'qwerty123', 'qwertyuiop', 'abc123456', 'abcd1234', '1234abcd', 'a1234567', 'admin123', 'iloveyou', '1qaz2wsx', 'zxcvbnm1']
+  const lower = password.toLowerCase()
+  for (let i = 0; i < weakPasswords.length; i++) {
+    if (lower == weakPasswords[i]) {
+      return '该密码过于常见，请更换更复杂的密码'
+    }
+  }
+  return ''
+}
+
+function mapSecurity(data: any): AccountSecurityData {
+  const methodsSource = data['auth_methods']
+  const methods: string[] = []
+  if (methodsSource != null) {
+    for (let i = 0; i < methodsSource.length; i++) {
+      methods.push(methodsSource[i].toString())
+    }
+  }
+  return {
+    phoneMasked: stringValue(data, 'phone_masked'),
+    hasPassword: data['has_password'] == true,
+    authMethods: methods,
+    canChangePhone: data['can_change_phone'] == true,
+    canResetPassword: data['can_reset_password'] == true,
+    activeSessionCount: numberValue(data, 'active_session_count')
+  }
+}
+
+// 查询账号安全信息（密码状态、登录方式、手机号脱敏、有效会话数、可执行操作）
+export function getAccountSecurity(): Promise<AccountSecurityResult> {
+  return requestGet(SECURITY_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SECURITY_INFO_FAILED', message: businessMessage(result), security: null }
+      }
+      return { ok: true, code: 'SECURITY_INFO_LOADED', message: '安全信息已加载', security: mapSecurity(payload(result.body)) }
+    } catch (error) {
+      return { ok: false, code: 'SECURITY_INFO_PARSE_FAILED', message: '安全信息解析失败', security: null }
+    }
+  })
+}
+
+function mapSecuritySms(result: HttpResult, failCode: string): SecuritySmsResult {
+  if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+    return { ok: false, code: failCode, message: businessMessage(result), phoneMasked: '', expiresIn: 0, requestId: '' }
+  }
+  const data = payload(result.body)
+  return {
+    ok: true,
+    code: 'SECURITY_SMS_SENT',
+    message: '验证码已发送',
+    phoneMasked: stringValue(data, 'phone_masked'),
+    expiresIn: numberValue(data, 'expires_in'),
+    requestId: stringValue(data, 'request_id')
+  }
+}
+
+// 发送设置/修改密码验证码（发往绑定手机号）
+export function sendPasswordSmsCode(): Promise<SecuritySmsResult> {
+  return requestPost(PASSWORD_SMS_PATH, {}, securityIdempotencyKey('faceto-pwd-sms', 'me'), getAccessToken()).then((result: HttpResult) => {
+    return mapSecuritySms(result, 'PASSWORD_SMS_FAILED')
+  })
+}
+
+// 设置首次密码（new_password+code）或修改密码（current_password+new_password+code）
+export function changePassword(currentPassword: string, newPassword: string, code: string): Promise<PasswordChangeResult> {
+  const body: any = {
+    new_password: newPassword,
+    code: code.trim()
+  }
+  if (currentPassword.length > 0) {
+    body['current_password'] = currentPassword
+  }
+  return requestPost(PASSWORD_CHANGE_PATH, body, securityIdempotencyKey('faceto-pwd-change', code.trim()), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PASSWORD_CHANGE_FAILED', message: businessMessage(result), passwordSet: false, passwordChanged: false, tokensRevokedCount: 0, currentSessionPreserved: false }
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: 'PASSWORD_CHANGED',
+      message: data['password_set'] == true ? '密码设置成功' : '密码修改成功',
+      passwordSet: data['password_set'] == true,
+      passwordChanged: data['password_changed'] == true,
+      tokensRevokedCount: numberValue(data, 'tokens_revoked_count'),
+      currentSessionPreserved: data['current_session_preserved'] == true
+    }
+  })
+}
+
+// 发送忘记密码验证码（向已绑定手机号）
+export function sendForgotPasswordSms(phone: string): Promise<SecuritySmsResult> {
+  return requestPost(PASSWORD_FORGOT_SMS_PATH, {
+    phone: phone.trim()
+  }, securityIdempotencyKey('faceto-pwd-forgot', phone.trim()), '', false).then((result: HttpResult) => {
+    return mapSecuritySms(result, 'PASSWORD_FORGOT_SMS_FAILED')
+  })
+}
+
+// 重置忘记的密码；成功后撤销账号全部设备令牌
+export function resetPassword(phone: string, code: string, newPassword: string): Promise<PasswordResetResult> {
+  return requestPost(PASSWORD_RESET_PATH, {
+    phone: phone.trim(),
+    code: code.trim(),
+    new_password: newPassword
+  }, securityIdempotencyKey('faceto-pwd-reset', code.trim()), '', false).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PASSWORD_RESET_FAILED', message: businessMessage(result), passwordReset: false, phoneMasked: '', tokensRevokedCount: 0 }
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: 'PASSWORD_RESET_DONE',
+      message: '密码已重置，请重新登录',
+      passwordReset: data['password_reset'] == true,
+      phoneMasked: stringValue(data, 'phone_masked'),
+      tokensRevokedCount: numberValue(data, 'tokens_revoked_count')
+    }
+  })
+}
+
+// 发起换绑手机号：已绑定手机号走新旧双验证码；未绑定手机号走当前密码+新手机号验证码
+export function requestPhoneChange(newPhone: string, currentPassword: string): Promise<PhoneChangeStartResult> {
+  const body: any = {
+    new_phone: newPhone.trim()
+  }
+  if (currentPassword.length > 0) {
+    body['current_password'] = currentPassword
+  }
+  return requestPost(PHONE_CHANGE_PATH, body, securityIdempotencyKey('faceto-phone-change', newPhone.trim()), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PHONE_CHANGE_FAILED', message: businessMessage(result), requestNo: '', oldPhoneMasked: '', newPhoneMasked: '', verificationMode: '', status: '', expiresIn: 0 }
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: 'PHONE_CHANGE_STARTED',
+      message: '验证码已发送',
+      requestNo: stringValue(data, 'request_no'),
+      oldPhoneMasked: stringValue(data, 'old_phone_masked'),
+      newPhoneMasked: stringValue(data, 'new_phone_masked'),
+      verificationMode: stringValue(data, 'verification_mode'),
+      status: stringValue(data, 'status'),
+      expiresIn: numberValue(data, 'expires_in')
+    }
+  })
+}
+
+// 确认换绑手机号；成功后保留当前设备并撤销其他设备令牌
+export function confirmPhoneChange(requestNo: string, oldCode: string, newCode: string): Promise<PhoneChangeConfirmResult> {
+  const body: any = {
+    request_no: requestNo,
+    new_code: newCode.trim()
+  }
+  if (oldCode.trim().length > 0) {
+    body['old_code'] = oldCode.trim()
+  }
+  return requestPost(PHONE_CHANGE_CONFIRM_PATH, body, securityIdempotencyKey('faceto-phone-confirm', requestNo), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PHONE_CHANGE_CONFIRM_FAILED', message: businessMessage(result), requestNo: '', oldPhoneMasked: '', newPhoneMasked: '', verificationMode: '', status: '', alreadyChanged: false, tokensRevokedCount: 0, currentSessionPreserved: false }
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: 'PHONE_CHANGED',
+      message: data['already_changed'] == true ? '手机号已更换' : '手机号更换成功',
+      requestNo: stringValue(data, 'request_no'),
+      oldPhoneMasked: stringValue(data, 'old_phone_masked'),
+      newPhoneMasked: stringValue(data, 'new_phone_masked'),
+      verificationMode: stringValue(data, 'verification_mode'),
+      status: stringValue(data, 'status'),
+      alreadyChanged: data['already_changed'] == true,
+      tokensRevokedCount: numberValue(data, 'tokens_revoked_count'),
+      currentSessionPreserved: data['current_session_preserved'] == true
+    }
+  })
+}

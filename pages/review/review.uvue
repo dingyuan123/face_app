@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">发表评价</text>
 					<view class="nav-placeholder"></view>
@@ -14,15 +14,16 @@
 
 				<view class="provider-card">
 					<view class="provider-avatar">
-						<text class="provider-avatar-text">哲</text>
+						<image v-if="order.providerAvatar.length > 0" class="provider-avatar-image" :src="order.providerAvatar" mode="aspectFill"></image>
+						<text v-else class="provider-avatar-text">{{ providerInitial(order.providerName) }}</text>
 					</view>
 					<view class="provider-main">
-						<text class="provider-name">阿哲</text>
-						<view class="verified-pill">
-							<text class="verified-text">✓ 已认证</text>
+						<text class="provider-name">{{ order.providerName }}</text>
+						<view v-if="order.providerVerified" class="verified-pill">
+							<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">已认证</text></view>
 						</view>
-						<text class="service-title">台球助教 · 新手体验</text>
-						<text class="service-meta">泸州 · 江阳区 · ¥68</text>
+						<text class="service-title">{{ order.serviceTitle }}</text>
+						<text class="service-meta">{{ order.locationName }} · {{ order.servicePrice }}</text>
 					</view>
 				</view>
 
@@ -31,19 +32,19 @@
 					<text class="section-desc">点亮星星，为服务打分</text>
 					<view class="rating-row">
 						<view class="star-button" @click="setRating(1)">
-							<text class="star" :class="rating >= 1 ? 'star-active' : ''">★</text>
+							<image class="star-image" :src="rating >= 1 ? '/static/review/star-filled.png' : '/static/review/star-empty.png'" mode="aspectFit"></image>
 						</view>
 						<view class="star-button" @click="setRating(2)">
-							<text class="star" :class="rating >= 2 ? 'star-active' : ''">★</text>
+							<image class="star-image" :src="rating >= 2 ? '/static/review/star-filled.png' : '/static/review/star-empty.png'" mode="aspectFit"></image>
 						</view>
 						<view class="star-button" @click="setRating(3)">
-							<text class="star" :class="rating >= 3 ? 'star-active' : ''">★</text>
+							<image class="star-image" :src="rating >= 3 ? '/static/review/star-filled.png' : '/static/review/star-empty.png'" mode="aspectFit"></image>
 						</view>
 						<view class="star-button" @click="setRating(4)">
-							<text class="star" :class="rating >= 4 ? 'star-active' : ''">★</text>
+							<image class="star-image" :src="rating >= 4 ? '/static/review/star-filled.png' : '/static/review/star-empty.png'" mode="aspectFit"></image>
 						</view>
 						<view class="star-button" @click="setRating(5)">
-							<text class="star" :class="rating >= 5 ? 'star-active' : ''">★</text>
+							<image class="star-image" :src="rating >= 5 ? '/static/review/star-filled.png' : '/static/review/star-empty.png'" mode="aspectFit"></image>
 						</view>
 					</view>
 					<text class="rating-label">{{ ratingLabel }}</text>
@@ -52,23 +53,17 @@
 				<view class="section">
 					<text class="section-title">哪些方面让你满意？</text>
 					<text class="section-desc">可多选，分享你的真实感受</text>
-					<view class="tag-wrap">
-						<view class="tag-button" :class="tagOne ? 'tag-button-active' : ''" @click="tagOne = !tagOne">
-							<text class="tag-check">{{ tagOne ? '✓' : '' }}</text>
-							<text class="tag-text">服务热情</text>
+					<view v-if="tagsLoaded" class="tag-wrap">
+						<view v-for="tag in tags" :key="tag.code" class="tag-button" :class="isTagSelected(tag.code) ? 'tag-button-active' : ''" @click="toggleTag(tag.code)">
+							<image v-if="isTagSelected(tag.code)" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+							<text class="tag-text">{{ tag.name }}</text>
 						</view>
-						<view class="tag-button" :class="tagTwo ? 'tag-button-active' : ''" @click="tagTwo = !tagTwo">
-							<text class="tag-check">{{ tagTwo ? '✓' : '' }}</text>
-							<text class="tag-text">准时到达</text>
+						<view v-if="tags.length == 0" class="tag-empty">
+							<text class="tag-empty-text">暂无可选标签</text>
 						</view>
-						<view class="tag-button" :class="tagThree ? 'tag-button-active' : ''" @click="tagThree = !tagThree">
-							<text class="tag-check">{{ tagThree ? '✓' : '' }}</text>
-							<text class="tag-text">专业耐心</text>
-						</view>
-						<view class="tag-button" :class="tagFour ? 'tag-button-active' : ''" @click="tagFour = !tagFour">
-							<text class="tag-check">{{ tagFour ? '✓' : '' }}</text>
-							<text class="tag-text">气氛好</text>
-						</view>
+					</view>
+					<view v-else class="tag-wrap">
+						<text class="tag-empty-text">评价标签加载中...</text>
 					</view>
 				</view>
 
@@ -86,7 +81,7 @@
 				</view>
 
 				<view class="anonymous-row" @click="anonymous = !anonymous">
-					<view class="checkbox">{{ anonymous ? '✓' : '' }}</view>
+					<view class="checkbox"><image v-if="anonymous" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image></view>
 					<view class="anonymous-copy">
 						<text class="anonymous-title">匿名评价</text>
 						<text class="anonymous-desc">隐藏昵称和头像，评价内容仍会展示</text>
@@ -98,7 +93,7 @@
 		</scroll-view>
 
 		<view class="action-bar">
-			<view class="submit-button" :class="rating > 0 ? '' : 'submit-disabled'" @click="submitReview">
+			<view class="submit-button" :class="rating > 0 && !submitting ? '' : 'submit-disabled'" @click="submitReview">
 				<text class="submit-text" :class="rating > 0 ? '' : 'submit-text-disabled'">提交评价</text>
 			</view>
 		</view>
@@ -107,15 +102,75 @@
 
 <script setup lang="uts">
 	import { computed } from 'vue'
-	import { submitReview as submitReviewRequest } from '../../services/service-container.uts'
+	import {
+		getOrderDetailData,
+		getOrderReviewData,
+		getReviewTagItemsData,
+		submitOrderReview
+	} from '../../services/service-container.uts'
+	import type {
+		OrderDetail,
+		OrderDetailLoadResult,
+		OrderReviewActionResult,
+		OrderReviewLoadResult,
+		ReviewTagItem,
+		ReviewTagListResult
+	} from '../../types/models.uts'
 
+	function emptyOrderDetail(): OrderDetail {
+		return {
+			id: '',
+			version: 0,
+			serviceId: '',
+			providerId: '',
+			status: '',
+			statusCode: '',
+			currentStatus: '',
+			reviewStatus: '',
+			statusDescription: '',
+			serviceTitle: '',
+			serviceLocation: '',
+			serviceDuration: '',
+			servicePrice: '',
+			serviceCover: '',
+			appointmentDate: '',
+			appointmentTime: '',
+			locationName: '',
+			locationAddress: '',
+			locationLatitude: 0,
+			locationLongitude: 0,
+			providerName: '',
+			providerAvatar: '',
+			providerVerified: false,
+			providerRating: '',
+			providerReviewCount: 0,
+			providerCompleted: '',
+			customerName: '',
+			customerPhone: '',
+			customerAvatar: '',
+			contactAction: '联系服务者',
+			contactCanCall: false,
+			nextActionLabel: '',
+			platformFee: '',
+			totalAmount: '',
+			payableAmountMinor: 0,
+			couponName: '',
+			couponStatusText: '',
+			discountAmount: '',
+			originalAmount: '',
+			timeline: []
+		}
+	}
+
+	const orderId = ref('')
+	const order = ref<OrderDetail>(emptyOrderDetail())
+	const tags = ref<ReviewTagItem[]>([])
+	const selectedTagCodes = ref<string[]>([])
 	const rating = ref(5)
 	const anonymous = ref(false)
 	const content = ref('')
-	const tagOne = ref(true)
-	const tagTwo = ref(true)
-	const tagThree = ref(true)
-	const tagFour = ref(true)
+	const submitting = ref(false)
+	const tagsLoaded = ref(false)
 
 	const ratingLabel = computed(() : string => {
 		if (rating.value >= 5) {
@@ -133,45 +188,129 @@
 		return '非常不满意'
 	})
 
-	function setRating(value: number) {
-		rating.value = value
+	onLoad((options) => {
+		if (options == null) {
+			return
+		}
+		const id = options['orderId'] as string
+		orderId.value = id != null && id.length > 0 ? decodeURIComponent(id) : ''
+		if (orderId.value.length == 0) {
+			showResult(false, '缺少订单号')
+			return
+		}
+		loadReviewData()
+	})
+
+	function loadReviewData() {
+		getOrderDetailData(orderId.value).then((result: OrderDetailLoadResult) => {
+			if (!result.ok || result.order == null) {
+				showResult(false, result.message)
+				return
+			}
+			order.value = result.order
+			if (order.value.currentStatus != 'COMPLETED' || order.value.reviewStatus != 'NOT_REVIEWED') {
+				showResult(false, '当前订单暂不可评价')
+				setTimeout(() => {
+					goBack()
+				}, 500)
+				return
+			}
+			getOrderReviewData(orderId.value).then((reviewResult: OrderReviewLoadResult) => {
+				if (reviewResult.ok && reviewResult.review != null) {
+					showResult(false, '该订单已评价')
+					setTimeout(() => {
+						goBack()
+					}, 500)
+					return
+				}
+				loadTags()
+			})
+		})
 	}
 
-	function buildSelectedTags(): Array<string> {
-		const result: Array<string> = []
-		if (tagOne.value) {
-			result.push('服务热情')
+	function loadTags() {
+		getReviewTagItemsData().then((result: ReviewTagListResult) => {
+			const nextTags: ReviewTagItem[] = []
+			if (result.ok) {
+				for (let i = 0; i < result.items.length; i++) {
+					const tag = result.items[i]
+					nextTags.push({
+						code: tag.code,
+						name: tag.name,
+						category: tag.category,
+						sortOrder: tag.sortOrder
+					})
+				}
+			} else {
+				showResult(false, result.message)
+			}
+			tags.value = nextTags
+			tagsLoaded.value = true
+		})
+	}
+
+	function providerInitial(name: string): string {
+		return name.length > 0 ? name.substring(0, 1) : '用'
+	}
+
+	function isTagSelected(code: string): boolean {
+		for (let i = 0; i < selectedTagCodes.value.length; i++) {
+			if (selectedTagCodes.value[i] == code) {
+				return true
+			}
 		}
-		if (tagTwo.value) {
-			result.push('准时到达')
+		return false
+	}
+
+	function toggleTag(code: string) {
+		const next: string[] = []
+		for (let i = 0; i < selectedTagCodes.value.length; i++) {
+			if (selectedTagCodes.value[i] != code) {
+				next.push(selectedTagCodes.value[i])
+			}
 		}
-		if (tagThree.value) {
-			result.push('专业耐心')
+		if (next.length == selectedTagCodes.value.length && next.length < 5) {
+			next.push(code)
 		}
-		if (tagFour.value) {
-			result.push('气氛好')
-		}
-		return result
+		selectedTagCodes.value = next
+	}
+
+	function setRating(value: number) {
+		rating.value = value
 	}
 
 	function onContentInput(event: InputEvent) {
 		content.value = event.detail.value
 	}
 
-	function submitReview() {
-		const result = submitReviewRequest(rating.value, buildSelectedTags(), content.value, anonymous.value)
+	function showResult(ok: boolean, message: string) {
 		uni.showToast({
-			title: result.message,
+			title: message,
 			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+			icon: ok ? 'success' : 'none'
 		})
-		if (result.ok) {
-			setTimeout(() => {
-				uni.reLaunch({
-					url: '/pages/order/list'
-				})
-			}, 500)
+	}
+
+	function submitReview() {
+		if (submitting.value || orderId.value.length == 0) {
+			return
 		}
+		if (rating.value < 1) {
+			showResult(false, '请先为服务打分')
+			return
+		}
+		submitting.value = true
+		submitOrderReview(orderId.value, rating.value, selectedTagCodes.value, content.value, anonymous.value).then((result: OrderReviewActionResult) => {
+			submitting.value = false
+			showResult(result.ok, result.message)
+			if (result.ok) {
+				setTimeout(() => {
+					uni.reLaunch({
+						url: '/pages/order/list'
+					})
+				}, 500)
+			}
+		})
 	}
 
 	function goBack() {
@@ -260,6 +399,12 @@
 		border-radius: 50%;
 	}
 
+	.provider-avatar-image {
+		width: 108rpx;
+		height: 108rpx;
+		border-radius: 50%;
+	}
+
 	.provider-avatar-text {
 		font-size: 44rpx;
 		font-weight: 700;
@@ -327,17 +472,16 @@
 	}
 
 	.star-button {
-		margin-right: 18rpx;
+		width: 68rpx;
+		height: 68rpx;
+		align-items: center;
+		justify-content: center;
+		margin-right: 12rpx;
 	}
 
-	.star {
-		font-size: 72rpx;
-		line-height: 82rpx;
-		color: #FCAE59;
-	}
-
-	.star-active {
-		color: #F5A800;
+	.star-image {
+		width: 58rpx;
+		height: 55rpx;
 	}
 
 	.rating-label {

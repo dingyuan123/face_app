@@ -6,7 +6,7 @@
 					<view class="hero-top">
 						<text class="hero-title">我的</text>
 						<view class="settings-button" @click="showSettingTip">
-							<text class="settings-icon">⚙</text>
+							<image class="settings-icon-image" src="/static/ui/icon-settings.png" mode="aspectFit"></image>
 						</view>
 					</view>
 
@@ -25,7 +25,7 @@
 						</view>
 					</view>
 
-					<view v-else class="guest-card">
+					<view v-else-if="!sessionState.loggedIn" class="guest-card">
 						<view class="guest-avatar">
 							<text class="guest-avatar-text">Hi</text>
 						</view>
@@ -56,8 +56,10 @@
 					</view>
 				</view>
 
-				<view v-if="profile != null && sessionState.identity == 'user' && sessionState.applicationStatus == 'none'" class="become-provider-card">
-					<view class="become-provider-icon">P</view>
+				<view v-if="profile != null && sessionState.applicationStatus == 'none'" class="become-provider-card">
+					<view class="become-provider-icon">
+						<image class="become-provider-icon-image" src="/static/profile/icon-become-provider.png" mode="aspectFit"></image>
+					</view>
 					<view class="become-provider-copy">
 						<text class="become-provider-title">成为服务者</text>
 						<text class="become-provider-desc">提交服务者申请，开启服务者测试流程</text>
@@ -75,9 +77,10 @@
 					<text v-if="sessionState.applicationStatus == 'pending'" class="provider-tip">资料已提交，平台正在审核。</text>
 					<text v-if="sessionState.applicationStatus == 'rejected'" class="provider-tip reject">审核未通过：{{ sessionState.rejectionReason }}</text>
 					<text v-if="sessionState.applicationStatus == 'approved'" class="provider-tip">审核已通过，可进入服务者工作台。</text>
+					<text v-if="sessionState.applicationStatus == 'cancelled'" class="provider-tip">申请已取消，可重新提交。</text>
 					<view class="provider-action" @click="openProviderCenter">
 						<text class="provider-action-text">{{ providerActionLabel }}</text>
-						<text class="entry-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 				</view>
 
@@ -86,7 +89,7 @@
 					<view class="quick-grid">
 						<view v-for="item in quickItems" :key="item.name" class="quick-item" @click="openQuickItem(item.name)">
 							<view class="quick-icon" :class="item.tone">
-								<text class="quick-icon-text">{{ item.icon }}</text>
+								<image class="quick-icon-image" :src="item.icon" mode="aspectFit"></image>
 							</view>
 							<text class="quick-name">{{ item.name }}</text>
 						</view>
@@ -98,7 +101,7 @@
 					<view class="menu-list">
 						<view v-for="(item, index) in menuItems" :key="item" :class="index == menuItems.length - 1 ? 'menu-item menu-item-last' : 'menu-item'" @click="openQuickItem(item)">
 							<text class="menu-name">{{ item }}</text>
-							<text class="entry-arrow">›</text>
+							<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 						</view>
 					</view>
 				</view>
@@ -116,11 +119,11 @@
 
 <script setup lang="uts">
 		import StatusPill from '../../components/status-pill.uvue'
-	import { getProfileSummary, getProviderApplication, getUserProfile } from '../../services/service-container.uts'
-	import type { ProfileSummary, UserProfile } from '../../types/models.uts'
+	import { getProfileCacheData, getProfileSummaryData, getProviderApplication, getUserProfile, saveProfileCacheData } from '../../services/service-container.uts'
+	import type { ProfileSummary, ProfileSummaryResult, UserProfile } from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
 	import { logoutFromApi } from '../../services/service-container.uts'
-	import { openLogin, openProviderApply, PROFILE_ROUTE, ORDER_LIST_ROUTE, FAVORITES_ROUTE, FOLLOWING_ROUTE, SETTINGS_ROUTE, MY_MOMENTS_ROUTE, WALLET_ROUTE, COUPONS_ROUTE, MEMBERSHIP_ROUTE, ID_VERIFY_ROUTE, PROFILE_EDIT_ROUTE, MY_REVIEWS_ROUTE, ABOUT_ROUTE, HELP_ROUTE, PROVIDER_DASHBOARD_ROUTE } from '../../router/route-guard.uts'
+	import { openLogin, openProviderApply, SHARE_POSTER_ROUTE, REFERRAL_REWARDS_ROUTE, PROFILE_ROUTE, ORDER_LIST_ROUTE, FAVORITES_ROUTE, FOLLOWING_ROUTE, SETTINGS_ROUTE, MY_MOMENTS_ROUTE, WALLET_ROUTE, COUPONS_ROUTE, MEMBERSHIP_ROUTE, ID_VERIFY_ROUTE, PROFILE_EDIT_ROUTE, MY_REVIEWS_ROUTE, ABOUT_ROUTE, HELP_ROUTE, PROVIDER_DASHBOARD_ROUTE } from '../../router/route-guard.uts'
 
 	const profile = ref<ProfileSummary | null>(null)
 	const userProfile = ref<UserProfile | null>(null)
@@ -165,44 +168,90 @@
 	}
 
 	const quickItems: Array<QuickItem> = [
-		{ name: '我的订单', icon: '单', tone: 'tone-brand' },
-		{ name: '我的收藏', icon: '♡', tone: 'tone-warm' },
-		{ name: '我的关注', icon: '＋', tone: 'tone-brand' },
-		{ name: '钱包', icon: '¥', tone: 'tone-warm' },
-		{ name: '优惠券', icon: '券', tone: 'tone-brand' },
-		{ name: '会员中心', icon: 'V', tone: 'tone-warm' }
+		{ name: '我的订单', icon: '/static/profile/icon-orders.png', tone: 'tone-brand' },
+		{ name: '我的收藏', icon: '/static/profile/icon-favorites.png', tone: 'tone-warm' },
+		{ name: '我的关注', icon: '/static/profile/icon-following.png', tone: 'tone-brand' },
+		{ name: '钱包', icon: '/static/profile/icon-wallet.png', tone: 'tone-warm' },
+		{ name: '优惠券', icon: '/static/profile/icon-coupons.png', tone: 'tone-brand' },
+		{ name: '会员中心', icon: '/static/profile/icon-membership.png', tone: 'tone-warm' }
 	]
 
-	const menuItems = ['实名认证', '安全中心', '我的动态', '我的评价', '客服帮助', '关于我们']
+	const menuItems = ['实名认证', '我的评价', '分享海报', '分享赚钱', '客服帮助', '关于我们']
 
 	onShow(() => {
-		profile.value = getProfileSummary()
-		// 登录后从 /users/me/profile/ 同步真实资料，并刷新服务者申请状态。
-		if (sessionState.loggedIn) {
-			getUserProfile().then((result) => {
-				if (result.ok && result.profile != null) {
-					userProfile.value = result.profile
-					profile.value = {
-						userId: sessionState.userId,
-						displayName: result.profile.nickname.length > 0 ? result.profile.nickname : sessionState.displayName,
-						avatar: result.profile.avatarUrl,
-						city: result.profile.cityName,
-						level: result.profile.trustLevelName.length > 0 ? result.profile.trustLevelName : '安心用户',
-						orderCount: profile.value != null ? profile.value.orderCount : 0,
-						favoriteCount: profile.value != null ? profile.value.favoriteCount : 0,
-						followingCount: profile.value != null ? profile.value.followingCount : 0
-					}
-				}
-			})
-			getProviderApplication()
+		if (!sessionState.loggedIn) {
+			profile.value = null
+			userProfile.value = null
+			return
 		}
+		// 缓存优先：已登录立即渲染上次资料，加载期间不再显示登录引导
+		const cached = getProfileCacheData()
+		if (cached != null) {
+			profile.value = cached
+		} else if (profile.value == null) {
+			profile.value = {
+				userId: sessionState.userId,
+				displayName: sessionState.displayName,
+				avatar: '',
+				city: '',
+				level: '安心用户',
+				orderCount: 0,
+				favoriteCount: 0,
+				followingCount: 0
+			}
+		}
+		// 两个接口并行请求，谁先返回谁先刷新
+		getProfileSummaryData().then((summaryResult: ProfileSummaryResult) => {
+			const counts = summaryResult.summary
+			if (counts == null) {
+				return
+			}
+			const current = profile.value
+			const next: ProfileSummary = {
+				userId: sessionState.userId,
+				displayName: current != null ? current.displayName : sessionState.displayName,
+				avatar: current != null ? current.avatar : '',
+				city: current != null ? current.city : '',
+				level: current != null ? current.level : '安心用户',
+				orderCount: counts.orderCount,
+				favoriteCount: counts.favoriteCount,
+				followingCount: counts.followingCount
+			}
+			profile.value = next
+			saveProfileCacheData(next)
+		})
+		getUserProfile().then((result) => {
+			if (!result.ok || result.profile == null) {
+				return
+			}
+			userProfile.value = result.profile
+			const profileValue = result.profile
+			const current = profile.value
+			const next: ProfileSummary = {
+				userId: sessionState.userId,
+				displayName: profileValue.nickname.length > 0 ? profileValue.nickname : sessionState.displayName,
+				avatar: profileValue.avatarUrl,
+				city: profileValue.cityName,
+				level: profileValue.trustLevelName.length > 0 ? profileValue.trustLevelName : '安心用户',
+				orderCount: current != null ? current.orderCount : 0,
+				favoriteCount: current != null ? current.favoriteCount : 0,
+				followingCount: current != null ? current.followingCount : 0
+			}
+			profile.value = next
+			saveProfileCacheData(next)
+		})
+		getProviderApplication()
 	})
 
 	const identityLabel = computed(() : string => {
-		if (sessionState.identity == 'provider') {
+		// 身份选择不等于服务者权限：只有服务者申请审核通过才展示“服务者身份”
+		if (sessionState.applicationStatus == 'approved') {
 			return '服务者身份'
 		}
-		if (sessionState.identity == 'user') {
+		if (sessionState.applicationStatus == 'pending') {
+			return '申请审核中'
+		}
+		if (sessionState.identity == 'user' || sessionState.identity == 'provider') {
 			return '普通用户'
 		}
 		return '未选择身份'
@@ -217,6 +266,9 @@
 		}
 		if (sessionState.applicationStatus == 'rejected') {
 			return '审核拒绝'
+		}
+		if (sessionState.applicationStatus == 'cancelled') {
+			return '已取消'
 		}
 		return '未申请'
 	})
@@ -244,6 +296,9 @@
 		if (sessionState.applicationStatus == 'pending') {
 			return '查看申请进度'
 		}
+		if (sessionState.applicationStatus == 'cancelled') {
+			return '重新提交申请'
+		}
 		return '成为服务者'
 	})
 
@@ -264,6 +319,18 @@
 	}
 
 	function openQuickItem(name: string) {
+		if (name == '分享海报') {
+			uni.navigateTo({
+				url: SHARE_POSTER_ROUTE
+			})
+			return
+		}
+		if (name == '分享赚钱') {
+			uni.navigateTo({
+				url: REFERRAL_REWARDS_ROUTE
+			})
+			return
+		}
 		if (name == '我的订单') {
 			uni.navigateTo({
 				url: ORDER_LIST_ROUTE
@@ -419,6 +486,11 @@
 		justify-content: center;
 		background-color: rgba(255, 255, 255, 0.18);
 		border-radius: 50%;
+	}
+
+	.settings-icon-image {
+		width: 44rpx;
+		height: 44rpx;
 	}
 
 	.settings-icon {
@@ -587,11 +659,13 @@
 		height: 44px;
 		align-items: center;
 		justify-content: center;
-		font-size: 18px;
-		font-weight: 700;
-		color: #FFFFFF;
-		background-color: $facetof-color-primary;
+		background-color: #FFF0F3;
 		border-radius: 14px;
+	}
+
+	.become-provider-icon-image {
+		width: 22px;
+		height: 22px;
 	}
 
 	.become-provider-copy {
@@ -658,6 +732,11 @@
 		align-items: center;
 		justify-content: center;
 		border-radius: 15px;
+	}
+
+	.quick-icon-image {
+		width: 22px;
+		height: 22px;
 	}
 
 	.tone-brand {

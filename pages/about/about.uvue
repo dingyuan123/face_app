@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">关于我们</text>
 				<view class="nav-placeholder"></view>
@@ -22,25 +22,21 @@
 			</view>
 
 			<view class="menu-card">
-				<view class="menu-row" @click="openInfo('公司简介')">
+				<view class="menu-row" @click="openCompanyProfile">
 					<text class="menu-name">公司简介</text>
-					<text class="menu-arrow">›</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
 				<view class="menu-row" @click="openInfo('用户协议')">
 					<text class="menu-name">用户协议</text>
-					<text class="menu-arrow">›</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
 				<view class="menu-row" @click="openInfo('隐私政策')">
 					<text class="menu-name">隐私政策</text>
-					<text class="menu-arrow">›</text>
-				</view>
-				<view class="menu-row" @click="openInfo('营业执照')">
-					<text class="menu-name">营业执照</text>
-					<text class="menu-arrow">›</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
 				<view class="menu-row" @click="openInfo('联系方式')">
 					<text class="menu-name">联系方式</text>
-					<text class="menu-arrow">›</text>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
 			</view>
 
@@ -51,6 +47,7 @@
 </template>
 
 <script setup lang="uts">
+	import { COMPANY_PROFILE_ROUTE } from '../../router/route-guard.uts'
 	function goBack() {
 		uni.navigateBack({
 			delta: 1,
@@ -62,16 +59,22 @@
 		})
 	}
 
+	function openCompanyProfile() {
+		uni.navigateTo({
+			url: COMPANY_PROFILE_ROUTE
+		})
+	}
+
 	function openInfo(name: string) {
 		if (name == '用户协议') {
 			uni.navigateTo({
-				url: '/pages/common/document?type=user-agreement'
+				url: '/pages/agreement/viewer?code=terms'
 			})
 			return
 		}
 		if (name == '隐私政策') {
 			uni.navigateTo({
-				url: '/pages/common/document?type=privacy-policy'
+				url: '/pages/agreement/viewer?code=privacy'
 			})
 			return
 		}

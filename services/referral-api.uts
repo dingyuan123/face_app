@@ -1,0 +1,124 @@
+// 邀请归因：记录匿名分享访问（不做绑定，仅转化统计）；
+// 以及分享赚钱/邀请奖励的总览、奖励明细与分享链接。
+import {
+  ActionOutcome,
+  ReferralContext,
+  ReferralOverviewResult,
+  ReferralRewardItem,
+  ReferralRewardsResult,
+  ReferralShareLink,
+  ReferralShareLinkResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+export function recordReferralVisit(context: ReferralContext): Promise<ActionOutcome> {
+  return requestPost('/referrals/visits/', {
+    share_no: context.shareNo,
+    invite_code: context.inviteCode,
+    visitor_id: context.visitorId
+  }, 'faceto-referral-visit-' + Date.now().toString(), '', false).then((result: HttpResult) => {
+    const ok = result.statusCode >= 200 && result.statusCode < 300 && businessCode(result.body) == 0
+    return {
+      ok: ok,
+      code: ok ? 'REFERRAL_VISIT_RECORDED' : 'REFERRAL_VISIT_FAILED',
+      message: ok ? '访问已记录' : '访问记录失败'
+    }
+  })
+}
+
+// ============ 分享赚钱 / 邀请奖励 ============
+
+function mapShareLink(data: any): ReferralShareLink {
+  return {
+    shareNo: stringValue(data, 'share_no'),
+    inviteCode: stringValue(data, 'invite_code'),
+    channel: stringValue(data, 'channel'),
+    shareUrl: stringValue(data, 'share_url'),
+    status: stringValue(data, 'status')
+  }
+}
+
+// 我的分享赚钱总览
+export function getReferralOverview(): Promise<ReferralOverviewResult> {
+  return requestGet('/referrals/me/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'REFERRAL_OVERVIEW_FAILED', message: businessMessage(result), overview: null }
+    }
+    const data = payload(result.body)
+    const shareLink = mapShareLink(data['share_link'])
+    // reward_summary 为 {状态: {count, amount_minor}} 的动态对象，
+    // 奖励数量与金额由奖励明细列表汇总展示，这里不做动态键遍历。
+    return {
+      ok: true,
+      code: 'REFERRAL_OVERVIEW_LOADED',
+      message: '总览已加载',
+      overview: {
+        inviteCode: stringValue(data, 'invite_code'),
+        registeredCount: numberValue(data, 'registered_count'),
+        orderedUserCount: numberValue(data, 'ordered_user_count'),
+        validOrderAmountMinor: numberValue(data, 'valid_order_amount_minor'),
+        rewardAmountMinor: 0,
+        rewardCount: 0,
+        shareUrl: shareLink.shareUrl
+      }
+    }
+  })
+}
+
+// 推广奖励明细分页
+export function getReferralRewards(page: number, pageSize: number): Promise<ReferralRewardsResult> {
+  return requestGet('/referrals/me/rewards/?page=' + page.toString() + '&page_size=' + pageSize.toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'REFERRAL_REWARDS_FAILED', message: businessMessage(result), items: [], total: 0, page: page, pageSize: pageSize }
+    }
+    const data = payload(result.body)
+    const source = data['items']
+    const items: ReferralRewardItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        const entry = source[i]
+        items.push({
+          rewardNo: stringValue(entry, 'reward_no'),
+          orderNo: stringValue(entry, 'order_no'),
+          currency: stringValue(entry, 'currency'),
+          amountMinor: numberValue(entry, 'amount_minor'),
+          status: stringValue(entry, 'status'),
+          settleAfter: stringValue(entry, 'settle_after'),
+          settledAt: stringValue(entry, 'settled_at'),
+          createdAt: stringValue(entry, 'created_at')
+        })
+      }
+    }
+    return {
+      ok: true,
+      code: 'REFERRAL_REWARDS_LOADED',
+      message: '奖励明细已加载',
+      items: items,
+      total: numberValue(data, 'total'),
+      page: numberValue(data, 'page'),
+      pageSize: numberValue(data, 'page_size')
+    }
+  })
+}
+
+// 按渠道生成分享链接
+export function createReferralShareLink(channel: string): Promise<ReferralShareLinkResult> {
+  return requestPost('/referrals/me/share-links/', {
+    channel: channel
+  }, 'faceto-share-link-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'REFERRAL_SHARE_LINK_FAILED', message: businessMessage(result), link: null }
+    }
+    return { ok: true, code: 'REFERRAL_SHARE_LINK_CREATED', message: '分享链接已生成', link: mapShareLink(payload(result.body)) }
+  })
+}

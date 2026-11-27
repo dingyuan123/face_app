@@ -1,0 +1,374 @@
+// 聊天消息模块 REST 接口：会话、历史消息、发送消息、已读、图片上传和 WebSocket 凭证。
+import {
+  ChatConversation,
+  ChatConversationListResult,
+  ChatConversationResult,
+  ChatMessageItem,
+  ChatMessageListResult,
+  ChatSendResult,
+  ChatReadResult,
+  ChatUploadResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  requestUpload,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken, sessionState } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+let clientMessageSeq = 0
+
+export function makeChatClientMessageId(): string {
+  clientMessageSeq = clientMessageSeq + 1
+  return 'faceto-chat-' + Date.now().toString() + '-' + clientMessageSeq.toString()
+}
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+function timeLabel(value: string): string {
+  // 后端返回 YYYY-MM-DD HH:mm:ss，列表里只展示 HH:mm
+  if (value.length >= 16) {
+    return value.substring(11, 16)
+  }
+  return value
+}
+
+// 消息映射（WebSocket 模块也复用此函数）
+export function mapChatMessageData(data: any): ChatMessageItem {
+  const media = data['media']
+  return {
+    messageNo: stringValue(data, 'message_no'),
+    conversationId: stringValue(data, 'conversation_id'),
+    sequence: numberValue(data, 'sequence'),
+    senderPublicId: stringValue(data, 'sender_public_id'),
+    senderRole: stringValue(data, 'sender_role'),
+    messageType: stringValue(data, 'message_type'),
+    content: stringValue(data, 'content'),
+    imageUrl: mediaUrl(media),
+    clientMessageId: stringValue(data, 'client_message_id'),
+    createdAt: stringValue(data, 'created_at'),
+    revoked: stringValue(data, 'revoked_at').length > 0,
+    isSelf: stringValue(data, 'sender_public_id') == sessionState.userId
+  }
+}
+
+function lastMessagePreview(data: any): string {
+  if (data == null) {
+    return ''
+  }
+  const messageType = stringValue(data, 'message_type')
+  const content = stringValue(data, 'content')
+  if (messageType == 'IMAGE') {
+    return content.length > 0 ? '[图片] ' + content : '[图片]'
+  }
+  if (messageType == 'SYSTEM') {
+    return content.length > 0 ? content : '[系统消息]'
+  }
+  return content
+}
+
+function mapConversation(data: any): ChatConversation {
+  const order = data['order']
+  const coverMedia = order == null ? null : order['cover_media']
+  const lastMessage = data['last_message']
+  const participants = data['participants']
+  let peerName = ''
+  let peerAvatar = ''
+  if (participants != null) {
+    for (let i = 0; i < participants.length; i++) {
+      const participant = participants[i]
+      const publicId = stringValue(participant, 'user_public_id')
+      if (publicId.length > 0 && publicId == sessionState.userId) {
+        continue
+      }
+      peerName = stringValue(participant, 'nickname')
+      peerAvatar = mediaUrl(participant['avatar_media'])
+      break
+    }
+    if (peerName.length == 0 && participants.length > 0) {
+      peerName = stringValue(participants[0], 'nickname')
+      peerAvatar = mediaUrl(participants[0]['avatar_media'])
+    }
+  }
+  return {
+    conversationId: stringValue(data, 'conversation_id'),
+    orderNo: stringValue(order, 'order_no'),
+    orderStatus: stringValue(order, 'status'),
+    serviceTitle: stringValue(order, 'service_title'),
+    coverImage: mediaUrl(coverMedia),
+    peerName: peerName,
+    peerAvatar: peerAvatar,
+    lastMessageText: lastMessagePreview(lastMessage),
+    lastMessageTime: timeLabel(stringValue(lastMessage, 'created_at')),
+    unreadCount: numberValue(data, 'unread_count'),
+    canSend: data['can_send'] == true,
+    latestSequence: numberValue(data, 'latest_sequence'),
+    lastReadSequence: numberValue(data, 'last_read_sequence')
+  }
+}
+
+function mapConversationResponse(data: any): ChatConversation | null {
+  if (data == null) {
+    return null
+  }
+  return mapConversation(data)
+}
+
+function failedConversations(message: string, code: string): ChatConversationListResult {
+  return { ok: false, code: code, message: message, items: [], nextCursor: '', hasMore: false }
+}
+
+function failedMessages(message: string, code: string): ChatMessageListResult {
+  return { ok: false, code: code, message: message, items: [], nextBeforeSequence: 0, hasMore: false, latestSequence: 0 }
+}
+
+function failedSend(message: string, code: string): ChatSendResult {
+  return { ok: false, code: code, message: message, item: null }
+}
+
+// 我的聊天会话列表（游标分页）
+export function getChatConversations(cursor: string, limit: number): Promise<ChatConversationListResult> {
+  let path = '/conversations/?limit=' + limit.toString()
+  if (cursor.length > 0) {
+    path += '&cursor=' + encodeURIComponent(cursor)
+  }
+  // 会话列表（角标等后台刷新）静默失败，不打断浏览
+  return requestGet(path, getAccessToken(), false).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedConversations(businessMessage(result), 'CHAT_CONVERSATIONS_FAILED')
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const items: ChatConversation[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapConversation(source[i]))
+        }
+      }
+      return {
+        ok: true,
+        code: 'CHAT_CONVERSATIONS_LOADED',
+        message: '会话已加载',
+        items: items,
+        nextCursor: stringValue(data, 'next_cursor'),
+        hasMore: data['has_more'] == true
+      }
+    } catch (error) {
+      return failedConversations('会话数据解析失败', 'CHAT_CONVERSATIONS_PARSE_FAILED')
+    }
+  })
+}
+
+// 按订单获取会话（订单双方可用，未支付订单不开放）
+export function getChatConversationByOrder(orderNo: string): Promise<ChatConversationResult> {
+  return requestGet('/orders/' + encodeURIComponent(orderNo) + '/conversation/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'CHAT_CONVERSATION_FAILED', message: businessMessage(result), conversation: null }
+      }
+      const conversation = mapConversationResponse(payload(result.body))
+      if (conversation == null) {
+        return { ok: false, code: 'CHAT_CONVERSATION_EMPTY', message: '会话数据为空', conversation: null }
+      }
+      return { ok: true, code: 'CHAT_CONVERSATION_LOADED', message: '会话已加载', conversation: conversation }
+    } catch (error) {
+      return { ok: false, code: 'CHAT_CONVERSATION_PARSE_FAILED', message: '会话数据解析失败', conversation: null }
+    }
+  })
+}
+
+// 读取历史消息：beforeSequence 向前翻历史，afterSequence 断线补偿
+export function getChatMessagesPage(
+  conversationId: string,
+  beforeSequence: number,
+  afterSequence: number,
+  limit: number
+): Promise<ChatMessageListResult> {
+  let path = '/conversations/' + encodeURIComponent(conversationId) + '/messages/?limit=' + limit.toString()
+  if (beforeSequence > 0) {
+    path += '&before_sequence=' + beforeSequence.toString()
+  }
+  if (afterSequence > 0) {
+    path += '&after_sequence=' + afterSequence.toString()
+  }
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedMessages(businessMessage(result), 'CHAT_MESSAGES_FAILED')
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const items: ChatMessageItem[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapChatMessageData(source[i]))
+        }
+      }
+      return {
+        ok: true,
+        code: 'CHAT_MESSAGES_LOADED',
+        message: '消息已加载',
+        items: items,
+        nextBeforeSequence: numberValue(data, 'next_cursor'),
+        hasMore: data['has_more'] == true,
+        latestSequence: numberValue(data, 'latest_sequence')
+      }
+    } catch (error) {
+      return failedMessages('消息数据解析失败', 'CHAT_MESSAGES_PARSE_FAILED')
+    }
+  })
+}
+
+// 发送聊天消息（clientMessageId 幂等，重试必须复用同一 ID）
+export function sendChatMessage(
+  conversationId: string,
+  clientMessageId: string,
+  messageType: string,
+  content: string,
+  mediaId: string
+): Promise<ChatSendResult> {
+  const body: any = {
+    client_message_id: clientMessageId,
+    message_type: messageType
+  }
+  if (content.length > 0) {
+    body['content'] = content
+  }
+  if (mediaId.length > 0) {
+    body['media_id'] = mediaId
+  }
+  return requestPost('/conversations/' + encodeURIComponent(conversationId) + '/messages/', body, clientMessageId, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedSend(businessMessage(result), 'CHAT_MESSAGE_SEND_FAILED')
+      }
+      const data = payload(result.body)
+      const messageData = data['message'] != null ? data['message'] : data
+      return {
+        ok: true,
+        code: 'CHAT_MESSAGE_SENT',
+        message: '消息已发送',
+        item: mapChatMessageData(messageData)
+      }
+    } catch (error) {
+      return failedSend('消息结果解析失败', 'CHAT_MESSAGE_SEND_PARSE_FAILED')
+    }
+  })
+}
+
+// 标记会话已读；sequence <= 0 表示全部已读
+export function markChatConversationRead(conversationId: string, sequence: number): Promise<ChatReadResult> {
+  const body: any = {}
+  if (sequence > 0) {
+    body['sequence'] = sequence
+  }
+  return requestPost('/conversations/' + encodeURIComponent(conversationId) + '/read/', body, '', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'CHAT_READ_FAILED', message: businessMessage(result), lastReadSequence: 0, unreadCount: 0 }
+    }
+    const data = payload(result.body)
+    return {
+      ok: true,
+      code: 'CHAT_READ_UPDATED',
+      message: '已更新已读位置',
+      lastReadSequence: numberValue(data, 'last_read_sequence'),
+      unreadCount: numberValue(data, 'unread_count')
+    }
+  })
+}
+
+// 上传聊天图片（用途必须为 CHAT_IMAGE）
+export function uploadChatImage(filePath: string): Promise<ChatUploadResult> {
+  return requestUpload('/media/uploads/', filePath, 'file', {
+    purpose: 'CHAT_IMAGE'
+  }, 'faceto-chat-image-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'CHAT_IMAGE_UPLOAD_FAILED', message: businessMessage(result), mediaId: '', displayUrl: '' }
+      }
+      const data = payload(result.body)
+      return {
+        ok: true,
+        code: 'CHAT_IMAGE_UPLOADED',
+        message: '图片已上传',
+        mediaId: stringValue(data, 'media_id'),
+        displayUrl: mediaUrl(data)
+      }
+    } catch (error) {
+      return { ok: false, code: 'CHAT_IMAGE_UPLOAD_PARSE_FAILED', message: '上传结果解析失败', mediaId: '', displayUrl: '' }
+    }
+  })
+}
+
+// 获取 WebSocket 一次性连接凭证
+export function getChatWsTicket(): Promise<string> {
+  // WS 凭证换取静默失败：不触发全局“登录过期”跳转，避免打断未登录/浏览中的用户
+  return requestPost('/messaging/ws-ticket/', {}, '', getAccessToken(), false).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      console.log('chat socket ticket failed', result.statusCode, result.body)
+      return ''
+    }
+    const ticket = stringValue(payload(result.body), 'ticket')
+    console.log('chat socket ticket', ticket.length > 0 ? 'ok' : 'empty')
+    return ticket
+  })
+}
+
+// 发送文本消息（自动生成幂等 clientMessageId）
+export function sendChatTextMessage(conversationId: string, content: string): Promise<ChatSendResult> {
+  return sendChatMessage(conversationId, makeChatClientMessageId(), 'TEXT', content, '')
+}
+
+// 发送聊天图片：先上传（purpose=CHAT_IMAGE）取 media_id，再发送 IMAGE 消息
+export function sendChatImageMessage(conversationId: string, filePath: string): Promise<ChatSendResult> {
+  return new Promise<ChatSendResult>((resolve) => {
+    uploadChatImage(filePath).then((upload: ChatUploadResult) => {
+      if (!upload.ok) {
+        resolve({ ok: false, code: upload.code, message: upload.message, item: null })
+        return
+      }
+      sendChatMessage(conversationId, makeChatClientMessageId(), 'IMAGE', '', upload.mediaId).then((sendResult: ChatSendResult) => {
+        resolve(sendResult)
+      })
+    })
+  })
+}
+
+// 获取当前用户与服务者的共享会话（自动查找或恢复，无需先有订单）
+export function getProviderChatConversation(providerPublicId: string): Promise<ChatConversationResult> {
+  return requestGet('/messaging/conversations/providers/' + encodeURIComponent(providerPublicId) + '/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'CHAT_PROVIDER_CONVERSATION_FAILED', message: businessMessage(result), conversation: null }
+      }
+      const conversation = mapConversationResponse(payload(result.body))
+      if (conversation == null) {
+        return { ok: false, code: 'CHAT_PROVIDER_CONVERSATION_EMPTY', message: '会话数据为空', conversation: null }
+      }
+      return { ok: true, code: 'CHAT_PROVIDER_CONVERSATION_LOADED', message: '会话已就绪', conversation: conversation }
+    } catch (error) {
+      return { ok: false, code: 'CHAT_PROVIDER_CONVERSATION_PARSE_FAILED', message: '会话数据解析失败', conversation: null }
+    }
+  })
+}

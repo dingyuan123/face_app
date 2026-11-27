@@ -3,45 +3,48 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">我的评价</text>
 				<view class="nav-placeholder"></view>
 			</view>
 
 			<view class="tabs">
-				<view class="tab-item" :class="activeTab == '我评价的' ? 'tab-active' : ''" @click="changeTab('我评价的')">
-					<text class="tab-text" :class="activeTab == '我评价的' ? 'tab-text-active' : ''">我评价的</text>
-					<view v-if="activeTab == '我评价的'" class="tab-indicator"></view>
+				<view class="tab-item" :class="activeTab == '待评价' ? 'tab-active' : ''" @click="changeTab('待评价')">
+					<text class="tab-text" :class="activeTab == '待评价' ? 'tab-text-active' : ''">待评价</text>
+					<view v-if="activeTab == '待评价'" class="tab-indicator"></view>
 				</view>
-				<view class="tab-item" :class="activeTab == '我收到的' ? 'tab-active' : ''" @click="changeTab('我收到的')">
-					<text class="tab-text" :class="activeTab == '我收到的' ? 'tab-text-active' : ''">我收到的</text>
-					<view v-if="activeTab == '我收到的'" class="tab-indicator"></view>
+				<view class="tab-item" :class="activeTab == '已评价' ? 'tab-active' : ''" @click="changeTab('已评价')">
+					<text class="tab-text" :class="activeTab == '已评价' ? 'tab-text-active' : ''">已评价</text>
+					<view v-if="activeTab == '已评价'" class="tab-indicator"></view>
 				</view>
 			</view>
 
 			<view class="list-head">
-				<text class="list-title">{{ activeTab == '我评价的' ? '我对服务者的评价' : '服务者对我的评价' }}</text>
+				<text class="list-title">{{ activeTab == '待评价' ? '待评价订单' : '我的评价' }}</text>
 				<text class="list-count">共 {{ reviews.length }} 条</text>
 			</view>
 
 			<view class="review-list">
 				<view v-for="review in reviews" :key="review.id" class="review-card">
 					<view class="review-head">
-						<image class="review-avatar" :src="review.avatar" mode="aspectFill"></image>
+						<image class="review-avatar" :src="review.providerAvatar" mode="aspectFill"></image>
 						<view class="review-main">
 							<view class="review-name-row">
-								<text class="review-name">{{ review.reviewerName }}</text>
-								<view class="role-pill">
-									<text class="role-text">{{ review.roleLabel }}</text>
+								<text class="review-name">{{ review.providerName }}</text>
+								<view v-if="review.canReview" class="role-pill">
+									<text class="role-text">待评价</text>
 								</view>
 							</view>
-							<text class="review-meta">{{ review.serviceMeta }}</text>
+							<text class="review-meta">{{ review.serviceTitle }}</text>
+						</view>
+						<view v-if="review.canReview" class="review-action-button" @click="openReview(review)">
+							<text class="review-action-text">去评价</text>
 						</view>
 					</view>
 
-					<view class="rating-row">
-						<text class="rating-label">{{ activeTab == '我评价的' ? '我的评分' : '给我的评分' }}</text>
+					<view v-if="!review.canReview" class="rating-row">
+						<text class="rating-label">我的评分</text>
 						<view class="star-list">
 							<text v-for="star in 5" :key="star" class="star" :class="star <= review.rating ? 'star-active' : ''">★</text>
 						</view>
@@ -49,9 +52,9 @@
 						<text class="review-date">{{ review.date }}</text>
 					</view>
 
-					<text class="review-content">{{ review.content }}</text>
+					<text v-if="!review.canReview" class="review-content">{{ review.content }}</text>
 
-					<view class="tag-row">
+					<view v-if="!review.canReview" class="tag-row">
 						<view v-for="tag in review.tags" :key="tag" class="tag-pill">
 							<text class="tag-text">{{ tag }}</text>
 						</view>
@@ -66,15 +69,46 @@
 </template>
 
 <script setup lang="uts">
-	import { getMyReviewItems, getReceivedReviewItems } from '../../services/service-container.uts'
-	import type { ReviewListItem } from '../../types/models.uts'
+	import { getMyReviewItemsData } from '../../services/service-container.uts'
+	import type { MyReviewDisplayItem, MyReviewListResult } from '../../types/models.uts'
 
-	const activeTab = ref('我评价的')
-	const reviews = ref<ReviewListItem[]>(getMyReviewItems())
+	const activeTab = ref('待评价')
+	const reviews = ref<MyReviewDisplayItem[]>([])
+	const loading = ref(false)
+
+	onShow(() => {
+		loadReviews()
+	})
+
+	function loadReviews() {
+		loading.value = true
+		getMyReviewItemsData(activeTab.value == '待评价' ? 'PENDING' : 'REVIEWED').then((result: MyReviewListResult) => {
+			loading.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const next: MyReviewDisplayItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				next.push(result.items[i])
+			}
+			reviews.value = next
+		})
+	}
 
 	function changeTab(tab: string) {
 		activeTab.value = tab
-		reviews.value = tab == '我评价的' ? getMyReviewItems() : getReceivedReviewItems()
+		loadReviews()
+	}
+
+	function openReview(item: MyReviewDisplayItem) {
+		uni.navigateTo({
+			url: '/pages/review/review?orderId=' + encodeURIComponent(item.orderNo)
+		})
 	}
 
 	function goBack() {
@@ -191,6 +225,20 @@
 		background-color: #FFFFFF;
 		border: 1rpx solid #F5DED5;
 		border-radius: 28rpx;
+	}
+
+	.review-action-button {
+		height: 60rpx;
+		padding: 0 22rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: $facetof-color-primary;
+		border-radius: 999rpx;
+	}
+
+	.review-action-text {
+		font-size: 23rpx;
+		color: #FFFFFF;
 	}
 
 	.review-head {

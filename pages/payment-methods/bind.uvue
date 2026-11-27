@@ -1,0 +1,334 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">绑定收款方式</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="section">
+					<text class="section-title">选择收款方式</text>
+					<view class="type-row">
+						<view class="type-button" :class="methodType == 'BANK_CARD' ? 'type-active' : ''" @click="methodType = 'BANK_CARD'">
+							<image class="type-icon-image" src="/static/ui/icon-bank-card.png" mode="aspectFit"></image>
+							<text class="type-text">银行卡</text>
+						</view>
+						<view class="type-button" :class="methodType == 'ALIPAY' ? 'type-active' : ''" @click="methodType = 'ALIPAY'">
+							<image class="type-icon-image" src="/static/ui/icon-alipay.png" mode="aspectFit"></image>
+							<text class="type-text">支付宝</text>
+						</view>
+						<view class="type-button type-button-last" :class="methodType == 'WECHAT_PAY' ? 'type-active' : ''" @click="methodType = 'WECHAT_PAY'">
+							<image class="type-icon-image" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+							<text class="type-text">微信</text>
+						</view>
+					</view>
+				</view>
+
+				<view class="section form-card">
+					<view class="field">
+						<text class="field-label">收款人姓名</text>
+						<input class="field-input" v-model="accountName" placeholder="请输入收款人真实姓名" placeholder-class="field-placeholder" />
+					</view>
+					<view class="field">
+						<text class="field-label">{{ accountLabel }}</text>
+						<input class="field-input" v-model="accountNumber" :placeholder="accountPlaceholder" placeholder-class="field-placeholder" />
+					</view>
+					<view v-if="methodType == 'BANK_CARD'" class="field">
+						<text class="field-label">开户银行</text>
+						<input class="field-input" v-model="institutionName" placeholder="请输入银行名称" placeholder-class="field-placeholder" />
+					</view>
+					<view class="default-row" @click="isDefault = !isDefault">
+						<view class="checkbox" :class="isDefault ? 'checkbox-active' : ''">
+							<image v-if="isDefault" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+						</view>
+						<text class="default-label">设为默认收款方式</text>
+					</view>
+				</view>
+
+				<view class="notice-card">
+					<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+					<text class="notice-text">账户信息提交后由服务端加密保存，列表仅展示脱敏内容。正式提现前请确认账户信息准确。</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="submit-button" @click="submit">
+				<text class="submit-text">确认绑定</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { computed } from 'vue'
+	import { createPayoutMethodData } from '../../services/service-container.uts'
+	import type { PayoutMethodActionResult } from '../../types/models.uts'
+
+	const methodType = ref('BANK_CARD')
+	const accountName = ref('')
+	const accountNumber = ref('')
+	const institutionName = ref('')
+	const isDefault = ref(true)
+
+	const accountLabel = computed(() : string => {
+		if (methodType.value == 'BANK_CARD') {
+			return '银行卡号'
+		}
+		if (methodType.value == 'ALIPAY') {
+			return '支付宝账号'
+		}
+		return '微信收款账号'
+	})
+
+	const accountPlaceholder = computed(() : string => {
+		if (methodType.value == 'BANK_CARD') {
+			return '请输入银行卡号'
+		}
+		if (methodType.value == 'ALIPAY') {
+			return '请输入支付宝账号'
+		}
+		return '请输入微信收款账号'
+	})
+
+	function submit() {
+		if (accountName.value.trim().length == 0 || accountNumber.value.trim().length == 0) {
+			showResult(false, '请填写完整收款信息')
+			return
+		}
+		if (methodType.value == 'BANK_CARD' && institutionName.value.trim().length == 0) {
+			showResult(false, '请填写开户银行')
+			return
+		}
+		createPayoutMethodData(methodType.value, accountName.value.trim(), accountNumber.value.trim(), institutionName.value.trim(), isDefault.value).then((result: PayoutMethodActionResult) => {
+			showResult(result.ok, result.message)
+			if (result.ok) {
+				setTimeout(() => {
+					uni.navigateBack({
+						delta: 1
+					})
+				}, 500)
+			}
+		})
+	}
+
+	function showResult(ok: boolean, message: string) {
+		uni.showToast({
+			title: message,
+			position: 'bottom',
+			icon: ok ? 'success' : 'none'
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: $facetof-color-warm-background;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 150rpx;
+	}
+
+	.nav-bar {
+		height: 128rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFF9F5;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-icon {
+		font-size: 60rpx;
+		color: #253047;
+	}
+
+	.nav-title {
+		font-size: 42rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.section {
+		margin: 24rpx 32rpx 0;
+	}
+
+	.section-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.type-row {
+		flex-direction: row;
+		margin-top: 18rpx;
+	}
+
+	.type-button {
+		flex: 1;
+		height: 112rpx;
+		align-items: center;
+		justify-content: center;
+		margin-right: 14rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #E7E1DE;
+		border-radius: 22rpx;
+	}
+
+	.type-button-last {
+		margin-right: 0;
+	}
+
+	.type-active {
+		border-color: $facetof-color-primary;
+		background-color: #FFF0F2;
+	}
+
+	.type-icon-image {
+		width: 42rpx;
+		height: 42rpx;
+	}
+
+	.type-text {
+		margin-top: 6rpx;
+		font-size: 23rpx;
+		color: #4B5563;
+	}
+
+	.form-card {
+		padding: 10rpx 26rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.field {
+		padding: 24rpx 0;
+		border-bottom: 1rpx solid #F5EDE9;
+	}
+
+	.field-label {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.field-input {
+		height: 62rpx;
+		margin-top: 8rpx;
+		font-size: 28rpx;
+		color: #253047;
+	}
+
+	.field-placeholder {
+		color: #C2B7B2;
+	}
+
+	.default-row {
+		flex-direction: row;
+		align-items: center;
+		padding: 26rpx 0;
+	}
+
+	.checkbox {
+		width: 32rpx;
+		height: 32rpx;
+		align-items: center;
+		justify-content: center;
+		margin-right: 14rpx;
+		border: 1rpx solid #CFC4BF;
+		border-radius: 8rpx;
+	}
+
+	.checkbox-active {
+		background-color: $facetof-color-primary;
+		border-color: $facetof-color-primary;
+	}
+
+	.checkbox-text {
+		font-size: 22rpx;
+		color: #FFFFFF;
+	}
+
+	.default-label {
+		font-size: 26rpx;
+		color: #4B5563;
+	}
+
+	.notice-card {
+		flex-direction: row;
+		margin: 24rpx 32rpx 0;
+		padding: 22rpx;
+		background-color: #FFF7E8;
+		border-radius: 22rpx;
+	}
+
+	.notice-icon {
+		margin-right: 12rpx;
+		font-size: 28rpx;
+		color: #B7791F;
+	}
+
+	.notice-text {
+		flex: 1;
+		font-size: 22rpx;
+		line-height: 32rpx;
+		color: #805B1A;
+	}
+
+	.action-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		padding: 18rpx 32rpx;
+		padding-bottom: calc(18rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 1rpx solid #F5DED5;
+	}
+
+	.submit-button {
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: $facetof-color-primary;
+		border-radius: 24rpx;
+	}
+
+	.submit-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+</style>

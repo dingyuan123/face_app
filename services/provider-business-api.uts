@@ -18,6 +18,7 @@ import {
   payload,
   requestDelete,
   requestGet,
+  requestGetOptionalAuth,
   requestPatch,
   requestPost,
   requestUpload,
@@ -25,6 +26,7 @@ import {
   HttpResult
 } from './api-client.uts'
 import { getAccessToken } from '../state/session-state.uts'
+import { getOrCreateVisitorId } from './referral-context.uts'
 import { API_CONFIG } from './api-config.uts'
 
 // 服务者资料和服务管理接口；媒体统一使用短期 display_url。
@@ -344,7 +346,7 @@ export function getProviderTags(): Promise<ProviderOptionListResult> {
 }
 
 export function getServiceCategories(): Promise<ProviderOptionListResult> {
-  return apiGet('/provider-options/service-categories/').then((result: HttpResult) => {
+  return requestGetOptionalAuth('/provider-options/service-categories/', getAccessToken()).then((result: HttpResult) => {
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
       return { ok: false, code: 'SERVICE_CATEGORY_OPTIONS_FAILED', message: businessMessage(result), items: [] }
     }
@@ -380,6 +382,15 @@ export function getProviderService(id: string): Promise<ProviderServiceResult> {
       return { ok: false, code: 'SERVICE_LOAD_FAILED', message: businessMessage(result), service: null }
     }
     return { ok: true, code: 'SERVICE_LOADED', message: '服务已加载', service: mapService(result.body) }
+  })
+}
+
+export function getPublicServiceData(id: string): Promise<ProviderServiceResult> {
+  return requestGet('/services/' + encodeURIComponent(id) + '/', '', true, getOrCreateVisitorId()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PUBLIC_SERVICE_LOAD_FAILED', message: businessMessage(result), service: null }
+    }
+    return { ok: true, code: 'PUBLIC_SERVICE_LOADED', message: '服务已加载', service: mapService(result.body) }
   })
 }
 

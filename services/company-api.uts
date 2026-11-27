@@ -1,0 +1,53 @@
+// 公司简介（含营业执照）真实接口。
+import { CompanyProfileData, CompanyProfileResult } from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  payload,
+  requestGetOptionalAuth,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+// 路径常量：后端公开接口上线后如路径不同只需改这一行
+export const COMPANY_PROFILE_PATH = '/company-profile/'
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+export function getCompanyProfile(): Promise<CompanyProfileResult> {
+  return requestGetOptionalAuth(COMPANY_PROFILE_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'COMPANY_PROFILE_FAILED', message: businessMessage(result), profile: null }
+      }
+      const data = payload(result.body)
+      return {
+        ok: true,
+        code: 'COMPANY_PROFILE_LOADED',
+        message: '公司简介已加载',
+        profile: {
+          companyName: stringValue(data, 'company_name'),
+          introduction: stringValue(data, 'introduction'),
+          licenseImageUrl: mediaUrl(data['business_license_media'])
+        }
+      }
+    } catch (error) {
+      return { ok: false, code: 'COMPANY_PROFILE_PARSE_FAILED', message: '公司简介解析失败', profile: null }
+    }
+  })
+}

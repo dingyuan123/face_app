@@ -159,6 +159,28 @@ function applyApplicationState(record: ProviderApplicationRecord) {
   setRejectionReason(record.rejectionReason)
 }
 
+// 紧急联系人手机号：中国大陆 11 位手机号
+function isMainlandPhone(value: string): boolean {
+  const phone = value.trim()
+  if (phone.length != 11) {
+    return false
+  }
+  if (!phone.startsWith('1')) {
+    return false
+  }
+  for (let i = 0; i < phone.length; i++) {
+    const ch = phone[i]
+    if (ch < '0' || ch > '9') {
+      return false
+    }
+  }
+  return true
+}
+
+// 身份证照片上传用途（后端 PurposeEnum：IDENTITY_CARD_FRONT / IDENTITY_CARD_BACK）
+const ID_CARD_FRONT_PURPOSE = 'IDENTITY_CARD_FRONT'
+const ID_CARD_BACK_PURPOSE = 'IDENTITY_CARD_BACK'
+
 function mediaUpload(filePath: string, purpose: string): Promise<ProviderMediaAsset | null> {
   return apiUpload('/media/uploads/', filePath, {
     purpose: purpose
@@ -303,6 +325,16 @@ export function submitProviderApplicationApi(draft: ProviderApplicationDraft): P
       resolve(submitResult(false, 'INVALID_APPLICATION', '请完整填写申请资料', null))
     })
   }
+  if (draft.idCardFrontPath.length == 0 || draft.idCardBackPath.length == 0) {
+    return new Promise<ProviderSubmitResult>((resolve) => {
+      resolve(submitResult(false, 'MISSING_ID_CARD', '请上传身份证正反面照片', null))
+    })
+  }
+  if (draft.emergencyContactName.trim().length < 2 || !isMainlandPhone(draft.emergencyContactPhone)) {
+    return new Promise<ProviderSubmitResult>((resolve) => {
+      resolve(submitResult(false, 'INVALID_EMERGENCY_CONTACT', '请填写正确的紧急联系人姓名和手机号', null))
+    })
+  }
 
   return mediaUpload(draft.avatarPath, 'PROVIDER_APPLICATION_AVATAR').then((avatarMedia: ProviderMediaAsset | null) => {
     if (avatarMedia == null) {
@@ -312,12 +344,24 @@ export function submitProviderApplicationApi(draft: ProviderApplicationDraft): P
       if (!lifeResult.ok) {
         return submitResult(false, 'LIFE_PHOTO_UPLOAD_FAILED', '生活照上传失败，请重试', null)
       }
+      return mediaUpload(draft.idCardFrontPath, ID_CARD_FRONT_PURPOSE).then((frontMedia: ProviderMediaAsset | null) => {
+        if (frontMedia == null) {
+          return submitResult(false, 'ID_CARD_UPLOAD_FAILED', '身份证人像面上传失败，请重试', null)
+        }
+        return mediaUpload(draft.idCardBackPath, ID_CARD_BACK_PURPOSE).then((backMedia: ProviderMediaAsset | null) => {
+          if (backMedia == null) {
+            return submitResult(false, 'ID_CARD_UPLOAD_FAILED', '身份证国徽面上传失败，请重试', null)
+          }
       return apiPost('/provider-applications/', {
         introduction: draft.bio.trim(),
         real_name: draft.realName.trim(),
         id_card_number: draft.idCardNumber.trim(),
         avatar_media_id: avatarMedia.mediaId,
-        life_photo_media_ids: lifeResult.mediaIds
+        life_photo_media_ids: lifeResult.mediaIds,
+        id_card_front_media_id: frontMedia.mediaId,
+        id_card_back_media_id: backMedia.mediaId,
+        emergency_contact_name: draft.emergencyContactName.trim(),
+        emergency_contact_phone: draft.emergencyContactPhone.trim()
       }, createIdempotencyKey('faceto-application')).then((result: HttpResult) => {
         if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
           return submitResult(false, 'APPLICATION_SUBMIT_FAILED', businessMessage(result), null)
@@ -325,6 +369,8 @@ export function submitProviderApplicationApi(draft: ProviderApplicationDraft): P
         const record = mapApplication(result.body)
         applyApplicationState(record)
         return submitResult(true, 'APPLICATION_SUBMITTED', '申请已提交，等待平台审核', record)
+      })
+        })
       })
     })
   })
@@ -341,16 +387,22 @@ export function updateProviderApplicationApi(
       resolve(submitResult(false, 'INVALID_APPLICATION', '请完整填写申请资料', null))
       return
     }
+    if (draft.emergencyContactName.trim().length < 2 || !isMainlandPhone(draft.emergencyContactPhone)) {
+      resolve(submitResult(false, 'INVALID_EMERGENCY_CONTACT', '请填写正确的紧急联系人姓名和手机号', null))
+      return
+    }
     if (draft.lifePhotoPaths.length > 0 && (draft.lifePhotoPaths.length < 3 || draft.lifePhotoPaths.length > 9)) {
       resolve(submitResult(false, 'INVALID_LIFE_PHOTO_COUNT', '生活照数量必须在 3 到 9 之间', null))
       return
     }
 
-    const submitWithMedia = (avatarMediaId: string, lifePhotoMediaIds: string[]) => {
+    const submitWithMedia = (avatarMediaId: string, lifePhotoMediaIds: string[], idCardFrontMediaId: string, idCardBackMediaId: string) => {
       const body: any = {
         introduction: draft.bio.trim(),
         real_name: draft.realName.trim(),
         id_card_number: draft.idCardNumber.trim(),
+        emergency_contact_name: draft.emergencyContactName.trim(),
+        emergency_contact_phone: draft.emergencyContactPhone.trim(),
         expected_version: expectedVersion
       }
       if (avatarMediaId.length > 0) {
@@ -358,6 +410,12 @@ export function updateProviderApplicationApi(
       }
       if (lifePhotoMediaIds.length > 0) {
         body['life_photo_media_ids'] = lifePhotoMediaIds
+      }
+      if (idCardFrontMediaId.length > 0) {
+        body['id_card_front_media_id'] = idCardFrontMediaId
+      }
+      if (idCardBackMediaId.length > 0) {
+        body['id_card_back_media_id'] = idCardBackMediaId
       }
       apiPatch('/provider-applications/me/', body, createIdempotencyKey('faceto-application-update')).then((result: HttpResult) => {
         if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
@@ -370,9 +428,34 @@ export function updateProviderApplicationApi(
       })
     }
 
+    // 身份证正反面：重新提交时有新图才上传，否则不传字段由后端保持原值
+    const submitIdCards = (avatarMediaId: string, lifePhotoMediaIds: string[]) => {
+      if (draft.idCardFrontPath.length == 0 && draft.idCardBackPath.length == 0) {
+        submitWithMedia(avatarMediaId, lifePhotoMediaIds, '', '')
+        return
+      }
+      const frontPath = draft.idCardFrontPath
+      const backPath = draft.idCardBackPath
+      const uploadFront = frontPath.length > 0 ? mediaUpload(frontPath, ID_CARD_FRONT_PURPOSE) : new Promise<ProviderMediaAsset | null>((resolveFront) => { resolveFront(null) })
+      uploadFront.then((frontMedia: ProviderMediaAsset | null) => {
+        const uploadBack = backPath.length > 0 ? mediaUpload(backPath, ID_CARD_BACK_PURPOSE) : new Promise<ProviderMediaAsset | null>((resolveBack) => { resolveBack(null) })
+        uploadBack.then((backMedia: ProviderMediaAsset | null) => {
+          if (frontPath.length > 0 && frontMedia == null) {
+            resolve(submitResult(false, 'ID_CARD_UPLOAD_FAILED', '身份证人像面上传失败，请重试', null))
+            return
+          }
+          if (backPath.length > 0 && backMedia == null) {
+            resolve(submitResult(false, 'ID_CARD_UPLOAD_FAILED', '身份证国徽面上传失败，请重试', null))
+            return
+          }
+          submitWithMedia(avatarMediaId, lifePhotoMediaIds, frontMedia != null ? frontMedia.mediaId : '', backMedia != null ? backMedia.mediaId : '')
+        })
+      })
+    }
+
     const submitLifePhotos = (avatarMediaId: string) => {
       if (draft.lifePhotoPaths.length == 0) {
-        submitWithMedia(avatarMediaId, previous.lifePhotoMediaIds)
+        submitIdCards(avatarMediaId, previous.lifePhotoMediaIds)
         return
       }
       uploadLifePhotos(draft.lifePhotoPaths, 0, []).then((lifeResult: LifePhotoUploadResult) => {
@@ -380,7 +463,7 @@ export function updateProviderApplicationApi(
           resolve(submitResult(false, 'LIFE_PHOTO_UPLOAD_FAILED', '生活照上传失败，请重试', null))
           return
         }
-        submitWithMedia(avatarMediaId, lifeResult.mediaIds)
+        submitIdCards(avatarMediaId, lifeResult.mediaIds)
       })
     }
 

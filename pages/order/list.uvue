@@ -1,13 +1,19 @@
 <template>
 	<scroll-view class="page" direction="vertical" :show-scrollbar="false">
 		<view class="page-content">
+		<view v-if="loading && orders.length == 0" class="skeleton-mask">
+		<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
+		<skeleton-block width="100%" height="320rpx" radius="24rpx" marginTop="28rpx"></skeleton-block>
+		<skeleton-block width="100%" height="220rpx" radius="24rpx" marginTop="24rpx"></skeleton-block>
+		<skeleton-block width="420rpx" height="36rpx" marginTop="28rpx"></skeleton-block>
+		</view>
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">我的订单</text>
 				<view class="nav-button" @click="openService">
-					<text class="nav-icon">♧</text>
+					<image class="nav-support-icon" src="/static/icon-support.png" mode="aspectFit"></image>
 				</view>
 			</view>
 
@@ -20,7 +26,7 @@
 			></segment-tabs>
 
 			<view class="safety-banner">
-				<text class="safety-icon">♢</text>
+				<image class="safety-icon" src="/static/icon-trust.png" mode="aspectFit"></image>
 				<text class="safety-text">安心见面，请选择公共经营场所</text>
 			</view>
 
@@ -32,19 +38,19 @@
 
 			<view v-else-if="orders.length == 0" class="empty-state">
 				<text class="empty-title">暂无相关订单</text>
-				<text class="empty-desc">换个状态看看吧</text>
+				<text class="empty-desc">{{ errorText.length > 0 ? errorText : '换个状态看看吧' }}</text>
 			</view>
 
 			<view v-else class="order-list">
 				<view v-for="order in orders" :key="order.id" class="order-card">
 					<view class="order-head">
-						<image class="order-avatar" :src="order.avatar" mode="aspectFill"></image>
+						<app-image class="order-avatar" :src="order.avatar" mode="aspectFill"></app-image>
 						<view class="order-main">
 							<text class="order-title">{{ order.title }}</text>
 							<view class="provider-row">
 								<text class="provider-name">{{ order.providerName }}</text>
 								<view v-if="order.verified" class="verified">
-									<text class="verified-text">✓ 实名认证</text>
+									<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">实名认证</text></view>
 								</view>
 							</view>
 						</view>
@@ -55,11 +61,11 @@
 
 					<view class="order-info">
 						<view class="info-row">
-							<text class="info-icon">◷</text>
+							<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 							<text class="info-text">{{ order.time }}</text>
 						</view>
 						<view class="info-row">
-							<text class="info-icon">⌖</text>
+							<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 							<text class="info-text">{{ order.location }}</text>
 						</view>
 					</view>
@@ -67,12 +73,23 @@
 					<view class="order-divider"></view>
 
 					<view class="order-bottom">
-						<view class="amount-row">
-							<text class="amount-label">{{ order.amountLabel }}</text>
-							<text class="amount-value">{{ order.amount }}</text>
-						</view>
-						<view class="action-button" :class="actionClass(order.status)" @click="handleOrder(order)">
-							<text class="action-text" :class="actionTextClass(order.status)">{{ order.actionLabel }}</text>
+						<view class="bottom-right">
+							<view v-if="order.discountAmount.length > 0" class="amount-row">
+								<text class="amount-label">{{ order.couponName.length > 0 ? order.couponName : '优惠抵扣' }}</text>
+								<text class="amount-value discount-value">{{ order.discountAmount }}</text>
+							</view>
+							<view class="amount-row">
+								<text class="amount-label">{{ order.amountLabel }}</text>
+								<text class="amount-value">{{ order.amount }}</text>
+							</view>
+							<view class="action-wrap">
+								<view v-if="order.status == '待支付'" class="action-button action-outline" @click="confirmCancel(order)">
+									<text class="action-outline-text">取消订单</text>
+								</view>
+								<view class="action-button action-button-gap" :class="actionClass(order)" @click="handleOrder(order)">
+									<text class="action-text" :class="actionTextClass(order)">{{ order.actionLabel }}</text>
+								</view>
+							</view>
 						</view>
 					</view>
 				</view>
@@ -86,16 +103,62 @@
 </template>
 
 <script setup lang="uts">
+	import AppImage from '../../components/app-image.uvue'
+	import SkeletonBlock from '../../components/skeleton-block.uvue'
 	import FacetofButton from '../../components/facetof-button.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-	import { getOrderList } from '../../services/service-container.uts'
-	import type { OrderListItem } from '../../types/models.uts'
+	import { cancelBookingOrder, getOrderListData, getOrderSummaryData, performUserOrderAction } from '../../services/service-container.uts'
+	import type { BookingOrderResult, OrderListItem, OrderListLoadResult, OrderSummaryResult, ProviderOrderActionResult } from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
 	import { openLogin, ORDER_LIST_ROUTE } from '../../router/route-guard.uts'
 
-	const tabs = ['全部', '待支付', '待接单', '待履约', '进行中', '待评价', '已完成', '已取消']
+	const tabs = ['全部', '待支付', '待接单', '待履约', '进行中', '待确认', '已完成', '已取消']
 	const activeTab = ref('全部')
-	const orders = ref<OrderListItem[]>(getOrderList('全部'))
+	const allOrders = ref<OrderListItem[]>([])
+	const orders = ref<OrderListItem[]>([])
+	const loading = ref(false)
+	const errorText = ref('')
+	const cancelling = ref(false)
+	const confirming = ref(false)
+
+	onShow(() => {
+		refreshOrders()
+	})
+
+	function refreshOrders() {
+		if (!sessionState.loggedIn) {
+			allOrders.value = []
+			orders.value = []
+			return
+		}
+		loading.value = true
+		errorText.value = ''
+		getOrderListData().then((result: OrderListLoadResult) => {
+			if (!result.ok) {
+				loading.value = false
+				errorText.value = result.message
+				return
+			}
+			allOrders.value = result.items
+			applyFilter()
+			getOrderSummaryData().then((summaryResult: OrderSummaryResult) => {
+				loading.value = false
+				if (!summaryResult.ok) {
+					errorText.value = summaryResult.message
+				}
+			})
+		})
+	}
+
+	function applyFilter() {
+		const next: OrderListItem[] = []
+		for (let i = 0; i < allOrders.value.length; i++) {
+			if (activeTab.value == '全部' || allOrders.value[i].status == activeTab.value) {
+				next.push(allOrders.value[i])
+			}
+		}
+		orders.value = next
+	}
 
 	function loginForOrders() {
 		openLogin('view-orders', ORDER_LIST_ROUTE, '')
@@ -103,14 +166,14 @@
 
 	function changeTab(tab: string) {
 		activeTab.value = tab
-		orders.value = getOrderList(tab)
+		applyFilter()
 	}
 
 	function statusClass(status: string): string {
 		if (status == '已完成') {
 			return 'status-success-bg'
 		}
-		if (status == '待接单' || status == '待履约' || status == '进行中') {
+		if (status == '待接单' || status == '待履约' || status == '进行中' || status == '待确认') {
 			return 'status-warning-bg'
 		}
 		return 'status-brand-bg'
@@ -120,37 +183,113 @@
 		if (status == '已完成') {
 			return 'status-success-text'
 		}
-		if (status == '待接单' || status == '待履约' || status == '进行中') {
+		if (status == '待接单' || status == '待履约' || status == '进行中' || status == '待确认') {
 			return 'status-warning-text'
 		}
 		return 'status-brand-text'
 	}
 
-	function actionClass(status: string): string {
-		if (status == '待支付' || status == '待评价') {
+	function actionClass(order: OrderListItem): string {
+		if (order.status == '待支付' || order.status == '待确认' || order.actionLabel == '去评价') {
 			return 'action-primary'
 		}
 		return 'action-outline'
 	}
 
-	function actionTextClass(status: string): string {
-		return status == '待支付' || status == '待评价' ? 'action-primary-text' : 'action-outline-text'
+	function actionTextClass(order: OrderListItem): string {
+		return order.status == '待支付' || order.status == '待确认' || order.actionLabel == '去评价' ? 'action-primary-text' : 'action-outline-text'
+	}
+
+	function canReview(order: OrderListItem): boolean {
+		return order.currentStatus == 'COMPLETED' && order.reviewStatus == 'NOT_REVIEWED'
 	}
 
 	function handleOrder(order: OrderListItem) {
-		if (order.status == '待支付') {
-			uni.navigateTo({
-				url: '/pages/order/confirm?serviceId=service-billiards-001'
-			})
+		if (order.statusCode == 'PENDING_PAYMENT') {
+			confirmPay(order)
 			return
 		}
-		if (order.status == '待评价') {
-			uni.navigateTo({
-				url: '/pages/review/review?orderId=' + encodeURIComponent(order.id)
-			})
+		if (order.statusCode == 'PENDING_CONFIRM') {
+			confirmCompletion(order)
+			return
+		}
+		if (canReview(order)) {
+			openReview(order.id)
 			return
 		}
 		openOrderDetail(order.id)
+	}
+
+	function openReview(orderId: string) {
+		uni.navigateTo({
+			url: '/pages/review/review?orderId=' + encodeURIComponent(orderId)
+		})
+	}
+
+	function confirmCompletion(order: OrderListItem) {
+		if (confirming.value) {
+			return
+		}
+		uni.showModal({
+			title: '确认完成订单',
+			content: '请确认服务已经完成。确认后订单将变为已完成。',
+			confirmText: '确认完成',
+			cancelText: '暂不确认',
+			success: (result) => {
+				if (result.confirm) {
+					confirming.value = true
+					performUserOrderAction(order.id, 'confirm', order.version).then((actionResult: ProviderOrderActionResult) => {
+						confirming.value = false
+						uni.showToast({
+							title: actionResult.message,
+							position: 'bottom',
+							icon: actionResult.ok ? 'success' : 'none'
+						})
+						if (actionResult.ok) {
+							refreshOrders()
+						}
+					})
+				}
+			}
+		})
+	}
+
+	function confirmPay(order: OrderListItem) {
+		uni.navigateTo({
+			url: '/pages/order/pay?orderId=' + encodeURIComponent(order.id)
+		})
+	}
+
+	function confirmCancel(order: OrderListItem) {
+		if (cancelling.value) {
+			return
+		}
+		uni.showModal({
+			title: '取消订单',
+			content: '确定取消这笔待支付订单吗？取消后需要重新预约。',
+			confirmText: '确认取消',
+			cancelText: '暂不取消',
+			success: (result) => {
+				if (result.confirm) {
+					cancelOrder(order)
+				}
+			}
+		})
+	}
+
+	function cancelOrder(order: OrderListItem) {
+		cancelling.value = true
+		cancelBookingOrder(order.id, order.version, '用户主动取消').then((result: BookingOrderResult) => {
+			cancelling.value = false
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'none'
+			})
+			if (result.ok) {
+				refreshOrders()
+			}
+		})
 	}
 
 	function openOrderDetail(orderId: string) {
@@ -171,10 +310,8 @@
 	}
 
 	function openService() {
-		uni.showToast({
-			title: '客服能力将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/help/help'
 		})
 	}
 </script>
@@ -188,70 +325,75 @@
 	}
 
 	.page-content {
-		padding-bottom: 24px;
+		padding-bottom: 38rpx;
 	}
 
 	.nav-bar {
-		height: 64px;
+		height: 102rpx;
 		flex-direction: row;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0 16px;
+		padding: 0 26rpx;
 		background-color: #FFFFFF;
 	}
 
 	.nav-button {
-		width: 38px;
-		height: 38px;
+		width: 61rpx;
+		height: 61rpx;
 		align-items: center;
 		justify-content: center;
 	}
 
 	.nav-icon {
-		font-size: 30px;
+		font-size: 48rpx;
 		color: #253047;
 	}
 
+	.nav-support-icon {
+		width: 42rpx;
+		height: 42rpx;
+	}
+
 	.nav-title {
-		font-size: 20px;
+		font-size: 32rpx;
 		font-weight: 700;
 		color: #253047;
 	}
 
 	.order-tabs {
 		background-color: #FFFFFF;
-		padding: 0 12px 5px;
+		padding: 0 19rpx 8rpx;
 	}
 
 	.safety-banner {
 		flex-direction: row;
 		align-items: center;
-		padding: 15px 24px;
+		padding: 24rpx 38rpx;
 		background-color: #FFF1F2;
 	}
 
 	.safety-icon {
-		margin-right: 10px;
-		font-size: 22px;
-		color: $facetof-color-primary;
+		margin-right: 16rpx;
+		width: 35rpx;
+		height: 35rpx;
 	}
 
 	.safety-text {
-		font-size: 14px;
+		font-size: 22rpx;
 		font-weight: 600;
 		color: $facetof-color-primary;
 	}
 
 	.order-list {
-		padding: 18px 16px 0;
+		padding: 29rpx 26rpx 0;
 	}
 
 	.order-card {
-		margin-bottom: 16px;
-		padding: 18px;
+		margin-bottom: 26rpx;
+		padding: 29rpx;
 		background-color: #FFFFFF;
-		border: 1px solid #F5DED5;
-		border-radius: 22px;
+		border: 2rpx solid #F5DED5;
+		border-radius: 35rpx;
 	}
 
 	.order-head {
@@ -260,51 +402,51 @@
 	}
 
 	.order-avatar {
-		width: 64px;
-		height: 64px;
+		width: 102rpx;
+		height: 102rpx;
 		border-radius: 50%;
 	}
 
 	.order-main {
 		flex: 1;
-		margin-left: 13px;
+		margin-left: 21rpx;
 	}
 
 	.order-title {
-		font-size: 17px;
+		font-size: 27rpx;
 		font-weight: 700;
-		line-height: 25px;
+		line-height: 40rpx;
 		color: #253047;
 	}
 
 	.provider-row {
 		flex-direction: row;
 		align-items: center;
-		margin-top: 6px;
+		margin-top: 10rpx;
 	}
 
 	.provider-name {
-		font-size: 12px;
+		font-size: 19rpx;
 		color: #8D817B;
 	}
 
 	.verified {
-		margin-left: 7px;
-		padding: 3px 6px;
+		margin-left: 11rpx;
+		padding: 5rpx 10rpx;
 		background-color: #FFF0D7;
-		border-radius: 999px;
+		border-radius: 1598rpx;
 	}
 
 	.verified-text {
-		font-size: 9px;
+		font-size: 14rpx;
 		font-weight: 700;
 		color: #B87916;
 	}
 
 	.status-pill {
 		align-self: flex-start;
-		padding: 7px 11px;
-		border-radius: 999px;
+		padding: 11rpx 18rpx;
+		border-radius: 1598rpx;
 	}
 
 	.status-brand-bg {
@@ -320,7 +462,7 @@
 	}
 
 	.status-text {
-		font-size: 11px;
+		font-size: 18rpx;
 		font-weight: 700;
 	}
 
@@ -337,36 +479,41 @@
 	}
 
 	.order-info {
-		margin-top: 17px;
+		margin-top: 27rpx;
 	}
 
 	.info-row {
 		flex-direction: row;
 		align-items: center;
-		margin-top: 12px;
+		margin-top: 19rpx;
 	}
 
 	.info-icon {
-		width: 23px;
-		font-size: 20px;
+		width: 37rpx;
+		font-size: 32rpx;
 		color: #B87916;
 	}
 
 	.info-text {
-		font-size: 13px;
+		font-size: 21rpx;
 		color: #665C58;
 	}
 
 	.order-divider {
-		height: 1px;
-		margin: 18px 0 15px;
+		height: 2rpx;
+		margin: 29rpx 0 24rpx;
 		background-color: #F1E2DC;
 	}
 
 	.order-bottom {
 		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
+		align-items: flex-end;
+		justify-content: flex-end;
+	}
+
+	.bottom-right {
+		flex-direction: column;
+		align-items: flex-end;
 	}
 
 	.amount-row {
@@ -375,24 +522,40 @@
 	}
 
 	.amount-label {
-		font-size: 12px;
+		font-size: 19rpx;
 		color: #8D817B;
 	}
 
+	.discount-value {
+		color: #FD5A6B;
+	}
+
 	.amount-value {
-		margin-left: 7px;
-		font-size: 22px;
+		margin-left: 11rpx;
+		font-size: 35rpx;
 		font-weight: 700;
 		color: #253047;
 	}
 
 	.action-button {
-		height: 44px;
-		min-width: 112px;
+		height: 56rpx;
+		min-width: 132rpx;
 		align-items: center;
 		justify-content: center;
-		padding: 0 16px;
-		border-radius: 13px;
+		padding: 0 22rpx;
+		border-radius: 16rpx;
+	}
+
+	.action-wrap {
+		margin-top: 14rpx;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+	}
+
+	.action-button-gap {
+		margin-left: 12rpx;
 	}
 
 	.action-primary {
@@ -400,13 +563,13 @@
 	}
 
 	.action-outline {
-		border: 1px solid #F1B8BE;
+		border: 2rpx solid #F1B8BE;
 		background-color: #FFFFFF;
 	}
 
 	.action-text {
-		font-size: 15px;
-		font-weight: 700;
+		font-size: 22rpx;
+		font-weight: 600;
 	}
 
 	.action-primary-text {
@@ -414,60 +577,73 @@
 	}
 
 	.action-outline-text {
+		font-size: 22rpx;
+		font-weight: 600;
 		color: #253047;
 	}
 
 	.login-gate {
-		margin: 30px 16px;
-		padding: 52px 20px;
+		margin: 48rpx 26rpx;
+		padding: 83rpx 32rpx;
 		align-items: center;
 		background-color: #FFFFFF;
-		border: 1px solid #F5DED5;
-		border-radius: 20px;
+		border: 2rpx solid #F5DED5;
+		border-radius: 32rpx;
 	}
 
 	.gate-title {
-		font-size: 17px;
+		font-size: 27rpx;
 		font-weight: 700;
 		color: #253047;
 	}
 
 	.gate-desc {
-		margin: 8px 0 18px;
-		font-size: 12px;
-		line-height: 18px;
+		margin: 13rpx 0 29rpx;
+		font-size: 19rpx;
+		line-height: 29rpx;
 		text-align: center;
 		color: #8D817B;
 	}
 
 	.empty-state {
-		margin: 30px 16px;
-		padding: 60px 20px;
+		margin: 48rpx 26rpx;
+		padding: 96rpx 32rpx;
 		align-items: center;
 		background-color: #FFFFFF;
-		border: 1px solid #F5DED5;
-		border-radius: 20px;
+		border: 2rpx solid #F5DED5;
+		border-radius: 32rpx;
 	}
 
 	.empty-title {
-		font-size: 17px;
+		font-size: 27rpx;
 		font-weight: 700;
 		color: #253047;
 	}
 
 	.empty-desc {
-		margin-top: 8px;
-		font-size: 13px;
+		margin-top: 13rpx;
+		font-size: 21rpx;
 		color: #8D817B;
 	}
 
 	.brand-footer {
-		padding: 20px 0 4px;
+		padding: 32rpx 0 6rpx;
 		align-items: center;
 	}
 
 	.brand-text {
-		font-size: 13px;
+		font-size: 21rpx;
 		color: #253047;
+	}
+
+	.skeleton-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		padding: 200rpx 40rpx;
+		flex-direction: column;
+		background-color: #FFF7F3;
 	}
 </style>

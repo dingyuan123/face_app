@@ -1,0 +1,71 @@
+// 邀请归因上下文：分享链接/深链进入 App 后暂存，
+// 注册登录时随 referral_context 提交给后端绑定邀请人。
+import { ReferralContext } from '../types/models.uts'
+
+const VISITOR_KEY = 'faceto.referral.visitor'
+const PENDING_KEY = 'faceto.referral.pending'
+
+export function getOrCreateVisitorId(): string {
+  const raw = uni.getStorageSync(VISITOR_KEY)
+  const value = raw != null ? raw.toString() : ''
+  if (value.length > 0) {
+    return value
+  }
+  const created = 'v-' + Date.now().toString() + '-' + Math.floor(Math.random() * 1000000).toString()
+  uni.setStorageSync(VISITOR_KEY, created)
+  return created
+}
+
+export function saveReferralContext(inviteCode: string, shareNo: string, channel: string, campaignCode: string) {
+  if (inviteCode.length == 0 && shareNo.length == 0) {
+    return
+  }
+  const context: ReferralContext = {
+    inviteCode: inviteCode,
+    shareNo: shareNo,
+    channel: channel,
+    campaignCode: campaignCode,
+    visitorId: getOrCreateVisitorId()
+  }
+  uni.setStorageSync(PENDING_KEY, JSON.stringify(context))
+}
+
+// 读取待绑定归因（不清理；登录成功后统一清理）
+export function getPendingReferralContext(): ReferralContext | null {
+  const raw = uni.getStorageSync(PENDING_KEY)
+  const value = raw != null ? raw.toString() : ''
+  if (value.length == 0) {
+    return null
+  }
+  try {
+    const data = JSON.parse(value)
+    if (data == null) {
+      return null
+    }
+    return {
+      inviteCode: data['inviteCode'].toString(),
+      shareNo: data['shareNo'].toString(),
+      channel: data['channel'].toString(),
+      campaignCode: data['campaignCode'].toString(),
+      visitorId: data['visitorId'].toString()
+    }
+  } catch (error) {
+    return null
+  }
+}
+
+export function clearReferralContext() {
+  uni.removeStorageSync(PENDING_KEY)
+}
+
+// 从 App 启动参数（深链/场景值）捕获归因参数
+export function captureReferralLaunchOptions(options: any) {
+  if (options == null) {
+    return
+  }
+  const inviteCode = options['invite_code'] != null ? options['invite_code'].toString() : ''
+  const shareNo = options['share_no'] != null ? options['share_no'].toString() : (options['share_id'] != null ? options['share_id'].toString() : '')
+  const channel = options['channel'] != null ? options['channel'].toString() : ''
+  const campaignCode = options['campaign_code'] != null ? options['campaign_code'].toString() : ''
+  saveReferralContext(inviteCode, shareNo, channel, campaignCode)
+}

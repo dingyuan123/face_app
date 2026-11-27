@@ -1,0 +1,389 @@
+import {
+  MomentCategoryItem,
+  MomentCategoryListResult,
+  PublicMomentDetail,
+  PublicMomentDetailResult,
+  PublicMomentNeighborsResult,
+  PublicMomentPageResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestGetOptionalAuth,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+function absoluteUrl(url: string): string {
+  if (url.length == 0) {
+    return ''
+  }
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    return url
+  }
+  return API_CONFIG.origin + url
+}
+
+// 媒体展示优先使用短期签名 display_url，缺失时回退 content_url。
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  return absoluteUrl(value)
+}
+
+function stringArray(source: any, key: string): string[] {
+  const values: string[] = []
+  if (source == null) {
+    return values
+  }
+  const raw = source[key]
+  if (raw == null) {
+    return values
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const value = raw[i].toString()
+    if (value.length > 0) {
+      values.push(value)
+    }
+  }
+  return values
+}
+
+function momentTitle(content: string): string {
+  let firstLine = ''
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i]
+    if (ch == '\n') {
+      break
+    }
+    firstLine += ch
+  }
+  const text = firstLine.trim().length > 0 ? firstLine.trim() : content.trim()
+  if (text.length == 0) {
+    return '动态'
+  }
+  if (text.length > 30) {
+    return text.substring(0, 30) + '…'
+  }
+  return text
+}
+
+function servicePrice(service: any): string {
+  if (service == null) {
+    return ''
+  }
+  const display = stringValue(service, 'price_display')
+  if (display.length == 0) {
+    return ''
+  }
+  if (display.startsWith('¥') || display.startsWith('$') || display.startsWith('€')) {
+    return display
+  }
+  const price = service['price']
+  const currency = stringValue(price, 'currency')
+  if (currency.length == 0 || currency == 'CNY') {
+    return '¥' + display
+  }
+  return currency + ' ' + display
+}
+
+function serviceMeta(service: any): string {
+  if (service == null) {
+    return ''
+  }
+  const duration = numberValue(service, 'duration_minutes')
+  const introduction = stringValue(service, 'introduction')
+  const parts: string[] = []
+  if (duration > 0) {
+    parts.push(duration.toString() + ' 分钟')
+  }
+  if (introduction.length > 0) {
+    parts.push(introduction)
+  }
+  return parts.join(' · ')
+}
+
+function verificationPassed(verification: any): boolean {
+  if (verification == null) {
+    return false
+  }
+  const realNameStatus = stringValue(verification, 'real_name_status')
+  return realNameStatus == 'PASSED' || realNameStatus == 'APPROVED' || realNameStatus == 'MOCK_PASSED'
+}
+
+function mapMoment(data: any): PublicMomentDetail {
+  const provider = data['provider']
+  const verification = provider == null ? null : provider['verification']
+  const attached = data['attached_service']
+  const cover = data['cover_media']
+  const media = data['media']
+  const mediaUrls: string[] = []
+  let videoUrl = ''
+  if (media != null) {
+    for (let i = 0; i < media.length; i++) {
+      const url = mediaUrl(media[i])
+      if (url.length > 0) {
+        mediaUrls.push(url)
+      }
+      const contentType = stringValue(media[i], 'content_type')
+      if (videoUrl.length == 0 && contentType.startsWith('video/')) {
+        videoUrl = url
+      }
+    }
+  }
+  let coverImage = mediaUrl(cover)
+  if (coverImage.length == 0 && mediaUrls.length > 0) {
+    coverImage = mediaUrls[0]
+  }
+  const content = stringValue(data, 'content')
+  const viewerState = data['viewer_state']
+  return {
+    id: stringValue(data, 'id'),
+    providerId: stringValue(provider, 'user_public_id'),
+    providerName: stringValue(provider, 'nickname'),
+    avatar: mediaUrl(provider == null ? null : provider['avatar_media']),
+    verified: verificationPassed(verification),
+    title: momentTitle(content),
+    content: content,
+    description: content,
+    coverImage: coverImage,
+    mediaUrls: mediaUrls,
+    videoUrl: videoUrl,
+    categoryCode: stringValue(data, 'category_code'),
+    hashtags: stringArray(data, 'tag_codes'),
+    location: '',
+    likeCount: numberValue(data, 'like_count'),
+    commentCount: numberValue(data, 'comment_count'),
+    // 冷启动按后端 viewer_state 回显真实点赞/关注状态（未登录为 false）
+    liked: viewerState != null && viewerState['is_liked'] == true,
+    followed: viewerState != null && viewerState['is_following'] == true,
+    shareCount: numberValue(data, 'share_count'),
+    viewCount: numberValue(data, 'view_count'),
+    serviceId: stringValue(attached, 'id'),
+    serviceTitle: stringValue(attached, 'title'),
+    serviceMeta: serviceMeta(attached),
+    servicePrice: servicePrice(attached),
+    version: numberValue(data, 'version'),
+    publishedAt: stringValue(data, 'published_at')
+  }
+}
+
+function mapCategory(data: any): MomentCategoryItem {
+  return {
+    code: stringValue(data, 'code'),
+    name: stringValue(data, 'name'),
+    sortOrder: numberValue(data, 'sort_order')
+  }
+}
+
+function failedPage(message: string, code: string): PublicMomentPageResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    items: [],
+    nextCursor: '',
+    hasMore: false,
+    available: false,
+    strategy: '',
+    locationMode: ''
+  }
+}
+
+function failedDetail(message: string, code: string): PublicMomentDetailResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    moment: null
+  }
+}
+
+function failedNeighbors(message: string, code: string): PublicMomentNeighborsResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    current: null,
+    previous: null,
+    next: null,
+    hasPrevious: false,
+    hasNext: false,
+    tab: '',
+    keyword: '',
+    categoryCode: '',
+    cityCode: '',
+    sort: '',
+    strategy: '',
+    locationMode: ''
+  }
+}
+
+export function getMomentCategories(): Promise<MomentCategoryListResult> {
+  return requestGetOptionalAuth('/moment-options/categories/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'MOMENT_CATEGORIES_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const data = payload(result.body)
+    let source = data
+    if (data != null && data['items'] != null) {
+      source = data['items']
+    }
+    const items: MomentCategoryItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapCategory(source[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'MOMENT_CATEGORIES_LOADED',
+      message: '动态类目已加载',
+      items: items
+    }
+  })
+}
+
+// 公开动态列表支持推荐/关注/附近、关键词、类目、同城和游标分页。
+export function getPublicMomentsPage(
+  tab: string,
+  cursor: string,
+  limit: number,
+  categoryCode: string,
+  cityCode: string,
+  keyword: string
+): Promise<PublicMomentPageResult> {
+  let path = '/moments/?limit=' + limit.toString()
+  if (tab.length > 0) {
+    path += '&tab=' + encodeURIComponent(tab)
+  }
+  if (cursor.length > 0) {
+    path += '&cursor=' + encodeURIComponent(cursor)
+  }
+  if (categoryCode.length > 0) {
+    path += '&category_code=' + encodeURIComponent(categoryCode)
+  }
+  if (cityCode.length > 0) {
+    path += '&city_code=' + encodeURIComponent(cityCode)
+  }
+  if (keyword.length > 0) {
+    path += '&keyword=' + encodeURIComponent(keyword)
+  }
+  return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedPage(businessMessage(result), 'PUBLIC_MOMENTS_FAILED')
+    }
+    const body = result.body
+    const data = payload(body)
+    let source = data
+    if (data != null && data['results'] != null) {
+      source = data['results']
+    }
+    const items: PublicMomentDetail[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapMoment(source[i]))
+      }
+    }
+    const meta = body == null ? null : body['meta']
+    let nextCursor = stringValue(meta, 'next_cursor')
+    if (nextCursor.length == 0) {
+      nextCursor = stringValue(data, 'next')
+    }
+    return {
+      ok: true,
+      code: 'PUBLIC_MOMENTS_LOADED',
+      message: '动态已加载',
+      items: items,
+      nextCursor: nextCursor,
+      hasMore: meta == null ? nextCursor.length > 0 : meta['has_more'] == true,
+      available: meta == null ? true : meta['available'] != false,
+      strategy: stringValue(meta, 'strategy'),
+      locationMode: stringValue(meta, 'location_mode')
+    }
+  })
+}
+
+export function getPublicMomentDetail(momentId: string): Promise<PublicMomentDetailResult> {
+  return requestGetOptionalAuth('/moments/' + encodeURIComponent(momentId) + '/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedDetail(businessMessage(result), 'PUBLIC_MOMENT_DETAIL_FAILED')
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return failedDetail('动态不存在或已下线', 'PUBLIC_MOMENT_EMPTY')
+    }
+    return {
+      ok: true,
+      code: 'PUBLIC_MOMENT_DETAIL_LOADED',
+      message: '动态详情已加载',
+      moment: mapMoment(data)
+    }
+  })
+}
+
+export function getPublicMomentNeighbors(
+  momentId: string,
+  tab: string,
+  categoryCode: string,
+  cityCode: string,
+  keyword: string,
+  sort: string
+): Promise<PublicMomentNeighborsResult> {
+  let path = '/moments/' + encodeURIComponent(momentId) + '/neighbors/?sort=' + encodeURIComponent(sort)
+  if (tab.length > 0) {
+    path += '&tab=' + encodeURIComponent(tab)
+  }
+  if (categoryCode.length > 0) {
+    path += '&category_code=' + encodeURIComponent(categoryCode)
+  }
+  if (cityCode.length > 0) {
+    path += '&city_code=' + encodeURIComponent(cityCode)
+  }
+  if (keyword.length > 0) {
+    path += '&keyword=' + encodeURIComponent(keyword)
+  }
+  return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedNeighbors(businessMessage(result), 'PUBLIC_MOMENT_NEIGHBORS_FAILED')
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return failedNeighbors('动态上下文加载失败', 'PUBLIC_MOMENT_NEIGHBORS_EMPTY')
+    }
+    const currentData = data['current']
+    const previousData = data['previous']
+    const nextData = data['next']
+    const context = data['feed_context']
+    return {
+      ok: true,
+      code: 'PUBLIC_MOMENT_NEIGHBORS_LOADED',
+      message: '动态上下文已加载',
+      current: currentData == null ? null : mapMoment(currentData),
+      previous: previousData == null ? null : mapMoment(previousData),
+      next: nextData == null ? null : mapMoment(nextData),
+      hasPrevious: data['has_previous'] == true,
+      hasNext: data['has_next'] == true,
+      tab: stringValue(context, 'tab'),
+      keyword: stringValue(context, 'keyword'),
+      categoryCode: stringValue(context, 'category_code'),
+      cityCode: stringValue(context, 'city_code'),
+      sort: stringValue(context, 'sort'),
+      strategy: stringValue(context, 'strategy'),
+      locationMode: stringValue(context, 'location_mode')
+    }
+  })
+}

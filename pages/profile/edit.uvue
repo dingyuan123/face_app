@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">编辑资料</text>
 				<view class="save-button" @click="save">
@@ -19,7 +19,7 @@
 					<text class="avatar-title">更换头像</text>
 					<text class="avatar-desc">上传真实清晰的本人照片</text>
 					<view class="choose-button" @click="chooseAvatar">
-						<text class="choose-plus">＋</text>
+						<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 						<text class="choose-text">选择照片</text>
 					</view>
 				</view>
@@ -85,7 +85,7 @@
 				</view>
 			</view>
 			<view class="privacy-row">
-				<view class="privacy-check">✓</view>
+				<image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="privacy-text">资料仅用于完善个人主页，放心填写</text>
 			</view>
 			<text class="brand-footer">FaceTo · 见面聊，安心见</text>
@@ -222,6 +222,8 @@
 		})
 	}
 
+	let profileLoadedOnce = false
+
 	function loadProfile() {
 		getUserProfile().then((result) => {
 			if (!result.ok || result.profile == null) {
@@ -237,8 +239,11 @@
 			const profile = result.profile
 			profileVersion.value = profile.version
 			nickname.value = profile.nickname
-			avatar.value = profile.avatarUrl
-			avatarChanged.value = false
+			// 系统选图会触发页面 onShow/重新加载，用户已选的新头像不能被接口回包覆盖
+			if (!avatarChanged.value) {
+				avatar.value = profile.avatarUrl
+				avatarChanged.value = false
+			}
 			genderCode.value = profile.gender
 			gender.value = mapGenderLabel(profile.gender)
 			age.value = profile.age
@@ -258,7 +263,11 @@
 			openLogin('edit-profile', '/pages/profile/edit', '')
 			return
 		}
-		loadProfile()
+		// 资料只在首次进入加载，避免系统选图返回时触发的 onShow 覆盖用户正在编辑的内容
+		if (!profileLoadedOnce) {
+			profileLoadedOnce = true
+			loadProfile()
+		}
 		loadOptions()
 	})
 

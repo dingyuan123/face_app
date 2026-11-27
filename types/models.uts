@@ -14,7 +14,11 @@ export type ProviderApplicationDraft = {
   lifePhotoPaths: string[],
   bio: string,
   realName: string,
-  idCardNumber: string
+  idCardNumber: string,
+  idCardFrontPath: string,
+  idCardBackPath: string,
+  emergencyContactName: string,
+  emergencyContactPhone: string
 }
 
 export type ProviderApplicationRecord = {
@@ -83,6 +87,7 @@ export type HomeFeedItem = {
   price: string,
   online: boolean,
   verified: boolean,
+  favorited: boolean,
   coverLabel: string,
   coverImages: string[]
 }
@@ -113,6 +118,145 @@ export type MomentsPost = {
   likeCount: number,
   commentCount: number,
   verified: boolean
+}
+
+// 公开动态类目选项。
+export type MomentCategoryItem = {
+  code: string,
+  name: string,
+  sortOrder: number
+}
+
+export type MomentCategoryListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: MomentCategoryItem[]
+}
+
+// 公开动态详情/列表统一展示模型；真实接口当前为图文动态，同时保留视频字段供后续接口扩展。
+export type PublicMomentDetail = {
+  id: string,
+  providerId: string,
+  providerName: string,
+  avatar: string,
+  verified: boolean,
+  title: string,
+  content: string,
+  description: string,
+  coverImage: string,
+  mediaUrls: string[],
+  videoUrl: string,
+  categoryCode: string,
+  hashtags: string[],
+  location: string,
+  likeCount: number,
+  commentCount: number,
+  liked: boolean,
+  followed: boolean,
+  shareCount: number,
+  viewCount: number,
+  serviceId: string,
+  serviceTitle: string,
+  serviceMeta: string,
+  servicePrice: string,
+  version: number,
+  publishedAt: string
+}
+
+export type PublicMomentPageResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: PublicMomentDetail[],
+  nextCursor: string,
+  hasMore: boolean,
+  available: boolean,
+  strategy: string,
+  locationMode: string
+}
+
+export type PublicMomentDetailResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  moment: PublicMomentDetail | null
+}
+
+export type PublicMomentNeighborsResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  current: PublicMomentDetail | null,
+  previous: PublicMomentDetail | null,
+  next: PublicMomentDetail | null,
+  hasPrevious: boolean,
+  hasNext: boolean,
+  tab: string,
+  keyword: string,
+  categoryCode: string,
+  cityCode: string,
+  sort: string,
+  strategy: string,
+  locationMode: string
+}
+
+export type MomentLikeResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  momentId: string,
+  isLiked: boolean,
+  likeCount: number
+}
+
+export type MomentCommentItem = {
+  id: string,
+  momentId: string,
+  userPublicId: string,
+  content: string,
+  createdAt: string
+}
+
+export type MomentCommentListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: MomentCommentItem[]
+}
+
+export type MomentCommentActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  comment: MomentCommentItem | null
+}
+
+export type NewsCategoryItem = {
+  code: string,
+  name: string,
+  sortOrder: number
+}
+
+export type NewsCategoryListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: NewsCategoryItem[]
+}
+
+export type NewsArticleListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: NewsArticle[]
+}
+
+export type NewsDetailResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  detail: NewsDetail | null
 }
 
 export type NewsArticle = {
@@ -148,6 +292,13 @@ export type ProfileSummary = {
   followingCount: number
 }
 
+export type ProfileSummaryResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  summary: ProfileSummary | null
+}
+
 export type SearchResultItem = {
   id: string,
   type: string,
@@ -176,12 +327,16 @@ export type ReviewItem = {
 
 export type ProviderServiceItem = {
   id: string,
+  version: number,
   title: string,
   tag: string,
   duration: string,
   format: string,
   soldCount: number,
   price: string,
+  priceAmountMinor: number,
+  currency: string,
+  durationMinutes: number,
   coverImage: string,
   description: string,
   contentLines: string[],
@@ -215,11 +370,59 @@ export type ProviderDetail = {
   city: string,
   distance: string,
   verified: boolean,
+  categoryLabel: string,
+  followerCount: number,
+  favoriteCount: number,
+  rating: number,
+  reviewCount: number,
+  availabilityCount: number,
+  startingPrice: string,
+  followed: boolean,
+  favorited: boolean,
   galleryImages: string[],
   momentCount: number,
   serviceCount: number,
   services: ProviderServiceItem[],
-  moments: ProviderMomentItem[]
+  moments: ProviderMomentItem[],
+  reviews: ReviewItem[]
+}
+
+export type ProviderPublicDetailResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  provider: ProviderDetail | null
+}
+
+export type ProviderReviewListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ReviewItem[],
+  rating: number,
+  reviewCount: number
+}
+
+export type ProviderAvailabilityItem = {
+  id: string,
+  serviceId: string,
+  serviceTitle: string,
+  startAt: string,
+  endAt: string,
+  status: string,
+  version: number,
+  serviceVersion: number,
+  durationMinutes: number,
+  priceAmountMinor: number,
+  priceDisplay: string,
+  currency: string
+}
+
+export type ProviderAvailabilityListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ProviderAvailabilityItem[]
 }
 
 export type ServiceDetail = {
@@ -282,18 +485,239 @@ export type OrderDraft = {
   paymentMethod: string
 }
 
+export type BookingDateOption = {
+  label: string,
+  value: string,
+  date: string
+}
+
+export type ProviderLocationStatusData = {
+  locationStatus: string,
+  locationFreshness: string,
+  expiresAt: string,
+  version: number
+}
+
+export type ProviderLocationResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  status: ProviderLocationStatusData | null
+}
+
+export type LocationSearchItem = {
+  id: string,
+  name: string,
+  address: string,
+  latitude: number,
+  longitude: number,
+  distance: string,
+  category: string,
+  selectionToken: string,
+  selectionExpiresAt: string
+}
+
+export type LocationSearchListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: LocationSearchItem[]
+}
+
+export type LocationQuickKeywordItem = {
+  id: string,
+  code: string,
+  label: string,
+  queryKeyword: string,
+  icon: string,
+  sortOrder: number
+}
+
+export type LocationQuickKeywordListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: LocationQuickKeywordItem[]
+}
+
+export type LocationSelection = {
+  name: string,
+  address: string,
+  latitude: number,
+  longitude: number,
+  locationSelectionToken: string
+}
+
+export type BookingDraft = {
+  providerId: string,
+  providerName: string,
+  providerAvatar: string,
+  serviceId: string,
+  serviceTitle: string,
+  serviceVersion: number,
+  servicePrice: string,
+  servicePriceLabel: string,
+  originalAmountLabel: string,
+  duration: string,
+  format: string,
+  locationName: string,
+  locationAddress: string,
+  locationTip: string,
+  selectedSlotId: string,
+  selectedSlotVersion: number,
+  selectedDate: string,
+  selectedTime: string,
+  timeRange: string,
+  availableAmount: string,
+  currency: string,
+  originalAmountMinor: number,
+  discountAmountMinor: number,
+  platformFeeAmountMinor: number,
+  payableAmountMinor: number,
+  totalAmountLabel: string,
+  platformFeeLabel: string,
+  note: string,
+  locationSelectionToken: string
+}
+
+export type BookingDraftResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  draft: BookingDraft | null
+}
+
+export type BookingOrderResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  orderNo: string,
+  status: string,
+  version: number,
+  payableAmountMinor: number,
+  paymentNo: string,
+  paymentAction: string,
+  paymentPayload: any
+}
+
+export type OrderQuoteData = {
+  currency: string,
+  hourlyAmountMinor: number,
+  bookingUnitCount: number,
+  originalAmountMinor: number,
+  discountAmountMinor: number,
+  discountName: string,
+  platformFeeAmountMinor: number,
+  payableAmountMinor: number,
+  payableDisplay: string,
+  serviceVersion: number,
+  slotVersion: number
+}
+
+export type OrderQuoteResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  quote: OrderQuoteData | null
+}
+
+export type WalletLoadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  summary: WalletSummary | null
+}
+
+export type WalletTransactionListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: WalletTransaction[]
+}
+
 export type OrderListItem = {
   id: string,
+  version: number,
+  serviceId: string,
+  providerId: string,
   title: string,
   providerName: string,
   avatar: string,
   verified: boolean,
   status: string,
+  statusCode: string,
+  currentStatus: string,
+  reviewStatus: string,
   time: string,
+  timeRange: string,
   location: string,
+  locationName: string,
+  locationAddress: string,
+  locationLatitude: number,
+  locationLongitude: number,
   amountLabel: string,
   amount: string,
+  payableAmountMinor: number,
+  servicePrice: string,
+  serviceDuration: string,
+  couponName: string,
+  discountAmount: string,
   actionLabel: string
+}
+
+export type OrderListLoadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: OrderListItem[]
+}
+
+export type OrderSummaryData = {
+  total: number,
+  pendingPayment: number,
+  pendingAcceptance: number,
+  pendingFulfillment: number,
+  inProgress: number,
+  pendingReview: number,
+  completed: number,
+  cancelled: number
+}
+
+export type OrderSummaryResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  summary: OrderSummaryData | null
+}
+
+export type OrderDetailLoadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  order: OrderDetail | null
+}
+
+export type ProviderOrderListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ProviderOrderItem[]
+}
+
+export type ProviderOrderActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  orderNo: string,
+  status: string,
+  version: number
+}
+
+export type ProviderOrderDetailLoadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  detail: ProviderOrderDetail | null
 }
 
 export type OrderTimelineItem = {
@@ -305,29 +729,51 @@ export type OrderTimelineItem = {
 
 export type OrderDetail = {
   id: string,
+  version: number,
+  serviceId: string,
+  providerId: string,
   status: string,
+  statusCode: string,
+  currentStatus: string,
+  reviewStatus: string,
   statusDescription: string,
   serviceTitle: string,
   serviceLocation: string,
   serviceDuration: string,
   servicePrice: string,
+  serviceCover: string,
   appointmentDate: string,
   appointmentTime: string,
   locationName: string,
   locationAddress: string,
+  locationLatitude: number,
+  locationLongitude: number,
   providerName: string,
   providerAvatar: string,
+  providerVerified: boolean,
   providerRating: string,
+  providerReviewCount: number,
   providerCompleted: string,
   customerName: string,
   customerPhone: string,
+  customerAvatar: string,
+  contactAction: string,
+  contactCanCall: boolean,
+  nextActionLabel: string,
   platformFee: string,
   totalAmount: string,
+  payableAmountMinor: number,
+  couponName: string,
+  couponStatusText: string,
+  discountAmount: string,
+  originalAmount: string,
   timeline: OrderTimelineItem[]
 }
 
 export type FavoriteItem = {
   id: string,
+  targetType: string,
+  targetId: string,
   providerId: string,
   providerName: string,
   avatar: string,
@@ -337,7 +783,47 @@ export type FavoriteItem = {
   serviceTitle: string,
   price: string,
   duration: string,
-  distance: string
+  distance: string,
+  coverImage: string,
+  description: string
+}
+
+export type FavoriteRecord = {
+  targetType: string,
+  targetId: string,
+  isFavorited: boolean,
+  createdAt: string
+}
+
+export type FavoriteListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: FavoriteRecord[]
+}
+
+export type FavoriteActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  targetType: string,
+  targetId: string,
+  isFavorited: boolean
+}
+
+export type FollowingUserListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  userIds: string[]
+}
+
+export type FollowActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  userId: string,
+  isFollowing: boolean
 }
 
 export type FollowingProvider = {
@@ -345,7 +831,8 @@ export type FollowingProvider = {
   name: string,
   avatar: string,
   serviceLabel: string,
-  online: boolean
+  online: boolean,
+  verified: boolean
 }
 
 export type FollowingMoment = {
@@ -390,6 +877,151 @@ export type WalletSummary = {
   paymentName: string,
   cardTail: string,
   transactions: WalletTransaction[]
+}
+
+// ============ 优惠券（真实 API） ============
+
+export type CouponData = {
+  couponNo: string,
+  templateNo: string,
+  code: string,
+  name: string,
+  status: string,
+  statusText: string,
+  currency: string,
+  discountAmountMinor: number,
+  minSpendAmountMinor: number,
+  scopeType: string,
+  scopeTypeText: string,
+  scopeValue: string,
+  validFrom: string,
+  validTo: string,
+  sourceType: string,
+  sourceTypeText: string,
+  issuedAt: string,
+  usedAt: string,
+  version: number
+}
+
+export type CouponListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: CouponData[],
+  total: number,
+  page: number,
+  pageSize: number,
+  status: string
+}
+
+export type CouponDetailResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  coupon: CouponData | null
+}
+
+export type CouponClaimResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  coupon: CouponData | null,
+  created: boolean,
+  reused: boolean
+}
+
+// ============ 会员中心（真实 API） ============
+
+export type MembershipBenefitData = {
+  grantNo: string,
+  code: string,
+  status: string,
+  statusText: string
+}
+
+export type MembershipPlanData = {
+  planNo: string,
+  code: string,
+  name: string,
+  description: string,
+  durationDays: number,
+  currency: string,
+  priceAmountMinor: number,
+  status: string,
+  statusText: string,
+  sortOrder: number
+}
+
+export type MembershipPeriodData = {
+  periodNo: string,
+  purchaseNo: string,
+  status: string,
+  statusText: string,
+  startsAt: string,
+  endsAt: string
+}
+
+export type MembershipSummaryData = {
+  isMember: boolean,
+  planCode: string,
+  planName: string,
+  period: MembershipPeriodData | null,
+  benefits: MembershipBenefitData[]
+}
+
+export type MembershipSummaryResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  summary: MembershipSummaryData | null
+}
+
+export type MembershipPlanListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: MembershipPlanData[]
+}
+
+export type MembershipPaymentData = {
+  paymentNo: string,
+  paymentMethod: string,
+  paymentMethodText: string,
+  currency: string,
+  amountMinor: number,
+  status: string,
+  statusText: string,
+  clientPayload: any
+}
+
+export type MembershipPurchaseData = {
+  purchaseNo: string,
+  status: string,
+  statusText: string,
+  planCode: string,
+  planName: string,
+  currency: string,
+  amountMinor: number,
+  paidAt: string
+}
+
+export type MembershipPurchaseResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  purchase: MembershipPurchaseData | null,
+  payment: MembershipPaymentData | null,
+  paymentAction: string,
+  created: boolean,
+  reused: boolean
+}
+
+export type MembershipPurchaseListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: MembershipPurchaseData[],
+  total: number
 }
 
 export type CouponItem = {
@@ -469,6 +1101,168 @@ export type ProfileEditDraft = {
   tags: string[]
 }
 
+export type ReviewTagItem = {
+  code: string,
+  name: string,
+  category: string,
+  sortOrder: number
+}
+
+export type ReviewTagListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ReviewTagItem[]
+}
+
+export type OrderReviewData = {
+  id: string,
+  orderNo: string,
+  rating: number,
+  content: string,
+  isAnonymous: boolean,
+  tagCodes: string[],
+  providerPublicId: string,
+  userPublicId: string,
+  createdAt: string
+}
+
+export type OrderReviewLoadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  review: OrderReviewData | null
+}
+
+export type OrderReviewActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  review: OrderReviewData | null
+}
+
+export type MyReviewDisplayItem = {
+  id: string,
+  itemType: string,
+  status: string,
+  orderNo: string,
+  providerName: string,
+  providerAvatar: string,
+  serviceTitle: string,
+  rating: number,
+  date: string,
+  content: string,
+  tags: string[],
+  canReview: boolean,
+  reviewDeadline: string
+}
+
+export type MyReviewListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: MyReviewDisplayItem[],
+  pendingCount: number,
+  reviewedCount: number
+}
+
+export type PayoutMethodItem = {
+  id: string,
+  methodType: string,
+  methodName: string,
+  bindingMode: string,
+  status: string,
+  verificationStatus: string,
+  isDefault: boolean,
+  accountNameMasked: string,
+  accountNumberMasked: string,
+  institutionName: string,
+  displayText: string,
+  version: number,
+  createdAt: string,
+  updatedAt: string
+}
+
+export type PayoutMethodListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: PayoutMethodItem[],
+  hasDefault: boolean
+}
+
+export type PayoutMethodActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  method: PayoutMethodItem | null
+}
+
+export type EarningsAccountData = {
+  accountType: string,
+  currency: string,
+  availableAmount: string,
+  frozenAmount: string,
+  totalIncome: string,
+  totalWithdrawn: string,
+  pendingSettlement: string,
+  version: number,
+  updatedAt: string
+}
+
+export type EarningsAccountResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  account: EarningsAccountData | null
+}
+
+export type FinanceTransaction = {
+  id: string,
+  type: string,
+  title: string,
+  subtitle: string,
+  time: string,
+  amount: string,
+  status: string
+}
+
+export type EarningsTransactionListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: FinanceTransaction[]
+}
+
+export type WithdrawalItem = {
+  id: string,
+  accountType: string,
+  currency: string,
+  amount: string,
+  feeAmount: string,
+  payoutAmount: string,
+  status: string,
+  payoutMethodType: string,
+  payoutMethodDisplay: string,
+  failureReason: string,
+  version: number,
+  createdAt: string
+}
+
+export type WithdrawalListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: WithdrawalItem[]
+}
+
+export type WithdrawalActionResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  withdrawal: WithdrawalItem | null
+}
+
 export type ReviewListItem = {
   id: string,
   reviewerName: string,
@@ -524,6 +1318,10 @@ export type ProviderMomentManageItem = {
   id: string,
   title: string,
   content: string,
+  type: string,
+  typeText: string,
+  videoUrl: string,
+  coverMediaId: string,
   coverImage: string,
   mediaUrls: string[],
   mediaIds: string[],
@@ -562,9 +1360,12 @@ export type ProviderMomentResult = {
 export type ProviderMomentDraftInput = {
   id: string,
   expectedVersion: number,
+  type: string,
   content: string,
   mediaPaths: string[],
   mediaIds: string[],
+  coverMediaPath: string,
+  coverMediaId: string,
   visibility: string,
   allowRecommend: boolean,
   attachedServiceId: string
@@ -624,7 +1425,11 @@ export type ProviderScheduleDay = {
   weekday: string,
   isToday: boolean,
   isRest: boolean,
-  status: string
+  status: string,
+  statusCode: string,
+  availableCount: number,
+  bookedCount: number,
+  closedCount: number
 }
 
 export type ProviderScheduleSlot = {
@@ -632,17 +1437,99 @@ export type ProviderScheduleSlot = {
   date: string,
   time: string,
   period: string,
-  status: string
+  status: string,
+  statusCode: string,
+  startAt: string,
+  endAt: string,
+  serviceId: string,
+  serviceTitle: string,
+  version: number
 }
 
 export type ProviderScheduleSnapshot = {
   days: ProviderScheduleDay[],
-  slots: ProviderScheduleSlot[]
+  slots: ProviderScheduleSlot[],
+  scheduleVersion: number
+}
+
+export type ProviderScheduleCalendarResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  scheduleVersion: number,
+  view: string,
+  timezone: string,
+  dateFrom: string,
+  dateTo: string,
+  days: ProviderScheduleDay[],
+  slots: ProviderScheduleSlot[],
+  availableCount: number,
+  bookedCount: number,
+  restDayCount: number
+}
+
+export type ProviderScheduleDayResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  day: ProviderScheduleDay | null,
+  slots: ProviderScheduleSlot[],
+  scheduleVersion: number
+}
+
+export type ProviderScheduleSlotResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  slot: ProviderScheduleSlot | null,
+  scheduleVersion: number
+}
+
+export type ProviderScheduleBulkResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  scheduleVersion: number,
+  updatedCount: number,
+  openedCount: number,
+  closedCount: number,
+  deletedCount: number,
+  skippedLockedCount: number,
+  skippedBookedCount: number,
+  failedCount: number
+}
+
+export type ProviderScheduleRule = {
+  ruleId: number,
+  weekday: number,
+  startTime: string,
+  endTime: string,
+  timezone: string,
+  slotMinutes: number,
+  isActive: boolean,
+  version: number,
+  scheduleVersion: number
+}
+
+export type ProviderScheduleRuleListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ProviderScheduleRule[]
+}
+
+export type ProviderScheduleRuleResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  rule: ProviderScheduleRule | null,
+  scheduleVersion: number
 }
 
 export type ProviderOrderItem = {
   id: string,
   orderNo: string,
+  version: number,
   customerName: string,
   customerAvatar: string,
   customerVerified: boolean,
@@ -651,8 +1538,16 @@ export type ProviderOrderItem = {
   appointmentDate: string,
   appointmentTime: string,
   location: string,
+  locationName: string,
+  locationAddress: string,
+  locationLatitude: number,
+  locationLongitude: number,
   amount: string,
+  originalAmount: string,
+  couponName: string,
+  discountAmount: string,
   status: string,
+  statusCode: string,
   note: string
 }
 
@@ -666,6 +1561,78 @@ export type ProviderOrderTimelineItem = {
 export type ProviderOrderDetail = {
   order: ProviderOrderItem,
   timeline: ProviderOrderTimelineItem[]
+}
+
+// ============ 账号安全（登录密码/换绑手机号） ============
+
+export type AccountSecurityData = {
+  phoneMasked: string,
+  hasPassword: boolean,
+  authMethods: string[],
+  canChangePhone: boolean,
+  canResetPassword: boolean,
+  activeSessionCount: number
+}
+
+export type AccountSecurityResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  security: AccountSecurityData | null
+}
+
+export type SecuritySmsResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  phoneMasked: string,
+  expiresIn: number,
+  requestId: string
+}
+
+export type PasswordChangeResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  passwordSet: boolean,
+  passwordChanged: boolean,
+  tokensRevokedCount: number,
+  currentSessionPreserved: boolean
+}
+
+export type PasswordResetResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  passwordReset: boolean,
+  phoneMasked: string,
+  tokensRevokedCount: number
+}
+
+export type PhoneChangeStartResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  requestNo: string,
+  oldPhoneMasked: string,
+  newPhoneMasked: string,
+  verificationMode: string,
+  status: string,
+  expiresIn: number
+}
+
+export type PhoneChangeConfirmResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  requestNo: string,
+  oldPhoneMasked: string,
+  newPhoneMasked: string,
+  verificationMode: string,
+  status: string,
+  alreadyChanged: boolean,
+  tokensRevokedCount: number,
+  currentSessionPreserved: boolean
 }
 
 export type ProviderFinanceTransaction = {
@@ -694,6 +1661,19 @@ export type ProviderReviewItem = {
   serviceTitle: string,
   reply: string
 }
+
+export type ProviderReviewManagementListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ProviderReviewItem[],
+  averageRating: string,
+  reviewCount: number,
+  replyCount: number,
+  replyRate: string,
+  ratingDistribution: string[]
+}
+
 
 export type ProviderAnalyticsMetric = {
   label: string,
@@ -918,4 +1898,374 @@ export type ProviderServiceDraftInput = {
   galleryMediaIds: string[],
   tagCodes: string[],
   locationType: string
+}
+
+// ============ 聊天消息模块（真实 API） ============
+
+export type ChatConversation = {
+  conversationId: string,
+  orderNo: string,
+  orderStatus: string,
+  serviceTitle: string,
+  coverImage: string,
+  peerName: string,
+  peerAvatar: string,
+  lastMessageText: string,
+  lastMessageTime: string,
+  unreadCount: number,
+  canSend: boolean,
+  latestSequence: number,
+  lastReadSequence: number
+}
+
+export type ChatMessageItem = {
+  messageNo: string,
+  conversationId: string,
+  sequence: number,
+  senderPublicId: string,
+  senderRole: string,
+  messageType: string,
+  content: string,
+  imageUrl: string,
+  clientMessageId: string,
+  createdAt: string,
+  revoked: boolean,
+  isSelf: boolean
+}
+
+export type ChatConversationListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ChatConversation[],
+  nextCursor: string,
+  hasMore: boolean
+}
+
+export type ChatConversationResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  conversation: ChatConversation | null
+}
+
+export type ChatMessageListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ChatMessageItem[],
+  nextBeforeSequence: number,
+  hasMore: boolean,
+  latestSequence: number
+}
+
+export type ChatSendResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  item: ChatMessageItem | null
+}
+
+export type ChatReadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  lastReadSequence: number,
+  unreadCount: number
+}
+
+export type ChatUploadResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  mediaId: string,
+  displayUrl: string
+}
+
+export type ChatSocketEvent = {
+  kind: string,
+  conversationId: string,
+  item: ChatMessageItem | null
+}
+
+// ============ 搜索模块（真实 API） ============
+
+export type SearchListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: SearchResultItem[],
+  nextCursor: string,
+  hasMore: boolean,
+  total: number
+}
+
+export type TrendingKeywordResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  keywords: string[]
+}
+
+// ============ 页面缓存结构 ============
+
+export type HomeCacheData = {
+  labels: string[],
+  items: HomeFeedItem[]
+}
+
+// ============ 分享海报 ============
+
+export type SharePosterData = {
+  brandName: string,
+  brandLabel: string,
+  sloganLine1: string,
+  sloganLine2: string,
+  sloganSubtitle: string,
+  coverUrl: string,
+  nickname: string,
+  age: number,
+  city: string,
+  signature: string,
+  interestTags: string[],
+  profileUrl: string,
+  qrImageUrl: string,
+  cardFooter: string,
+  bottomSlogan: string,
+  shareLink: string,
+  shareTitle: string,
+  shareDescription: string
+}
+
+export type SharePosterResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  poster: SharePosterData | null
+}
+
+// ============ 邀请归因 ============
+
+export type ReferralContext = {
+  inviteCode: string,
+  shareNo: string,
+  channel: string,
+  campaignCode: string,
+  visitorId: string
+}
+
+export type ReferralShareLink = {
+  shareNo: string,
+  inviteCode: string,
+  channel: string,
+  shareUrl: string,
+  status: string
+}
+
+export type ReferralOverview = {
+  inviteCode: string,
+  registeredCount: number,
+  orderedUserCount: number,
+  validOrderAmountMinor: number,
+  rewardAmountMinor: number,
+  rewardCount: number,
+  shareUrl: string
+}
+
+export type ReferralRewardItem = {
+  rewardNo: string,
+  orderNo: string,
+  currency: string,
+  amountMinor: number,
+  status: string,
+  settleAfter: string,
+  settledAt: string,
+  createdAt: string
+}
+
+export type ReferralRewardsResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: ReferralRewardItem[],
+  total: number,
+  page: number,
+  pageSize: number
+}
+
+export type ReferralOverviewResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  overview: ReferralOverview | null
+}
+
+export type ReferralShareLinkResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  link: ReferralShareLink | null
+}
+
+
+// ============ 实名认证（真实 API） ============
+
+export type IdentityVerificationData = {
+  verificationNo: string,
+  status: string,
+  realNameStatus: string,
+  rejectReason: string,
+  submittedAt: string,
+  reviewedAt: string,
+  version: number,
+  frontImageUrl: string,
+  backImageUrl: string
+}
+
+export type IdentityVerificationResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  verification: IdentityVerificationData | null
+}
+
+
+// ============ 服务者工作台 / 数据看板（真实 API） ============
+
+export type ProviderDashboardData = {
+  todayIncome: string,
+  todayOrders: number,
+  newOrderCount: number,
+  pendingConfirmCount: number,
+  pendingReviewCount: number,
+  overviewViewCount: number,
+  overviewVisitorCount: number,
+  overviewCreatedOrders: number,
+  overviewCompletedOrders: number,
+  overviewConversionText: string,
+  overviewIncomeDisplay: string,
+  trackingAvailable: boolean,
+  suggestions: string[],
+  overviewMetrics: ProviderAnalyticsMetric[],
+  trend: ProviderTrendPoint[],
+  funnel: ProviderFunnelItem[]
+}
+
+export type ProviderDashboardResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  dashboard: ProviderDashboardData | null
+}
+
+// ============ 客服帮助（FAQ / 工单） ============
+
+export type SupportFaq = {
+  id: number,
+  question: string,
+  answer: string,
+  category: string
+}
+
+export type SupportTicketItem = {
+  ticketNo: string,
+  category: string,
+  subject: string,
+  description: string,
+  status: string,
+  priority: string,
+  relatedOrderNo: string,
+  resolution: string,
+  createdAt: string,
+  updatedAt: string,
+  version: number
+}
+
+export type SupportTicketListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: SupportTicketItem[],
+  total: number
+}
+
+export type SupportTicketResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  ticket: SupportTicketItem | null
+}
+
+export type SupportMessageItem = {
+  messageId: number,
+  ticketNo: string,
+  senderType: string,
+  content: string,
+  sequence: number,
+  clientMessageId: string,
+  createdAt: string,
+  isSelf: boolean
+}
+
+export type SupportMessageListResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  items: SupportMessageItem[],
+  nextSequence: number
+}
+
+export type SupportMessageSendResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  item: SupportMessageItem | null
+}
+
+// ============ 公司简介（含营业执照） ============
+
+export type CompanyProfileData = {
+  companyName: string,
+  introduction: string,
+  licenseImageUrl: string
+}
+
+export type CompanyProfileResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  profile: CompanyProfileData | null
+}
+
+// ============ 账号注销 ============
+
+export type DeletionCheckItem = {
+  key: string,
+  title: string,
+  description: string,
+  passed: boolean,
+  action: string,
+  actionRoute: string
+}
+
+export type DeletionCheckResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  canDelete: boolean,
+  items: DeletionCheckItem[]
+}
+
+export type DeletionSmsResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  phoneMasked: string
+}
+
+export type DeletionConfirmResult = {
+  ok: boolean,
+  code: string,
+  message: string,
+  phoneMasked: string
 }

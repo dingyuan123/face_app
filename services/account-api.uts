@@ -1,0 +1,95 @@
+// 账号注销接口：条件检查、注销验证码、确认注销。
+// 接口路径按后端需求文档实现（见 docs/账号注销-后端接口需求.md），路径常量集中在本文件。
+import {
+  DeletionCheckItem,
+  DeletionCheckResult,
+  DeletionConfirmResult,
+  DeletionSmsResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+export const DELETION_CHECK_PATH = '/account/deletion/check/'
+export const DELETION_SMS_PATH = '/account/deletion/sms-code/'
+export const DELETION_CONFIRM_PATH = '/account/deletion/'
+export const FORCE_DELETION_PATH = '/account/deletion/force/'
+
+// 注销条件检查
+export function checkDeletionEligibility(): Promise<DeletionCheckResult> {
+  return requestGet(DELETION_CHECK_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'DELETION_CHECK_FAILED', message: businessMessage(result), canDelete: false, items: [] }
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const items: DeletionCheckItem[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          const entry = source[i]
+          items.push({
+            key: stringValue(entry, 'key'),
+            title: stringValue(entry, 'title'),
+            description: stringValue(entry, 'description'),
+            passed: entry['passed'] == true,
+            action: stringValue(entry, 'action'),
+            actionRoute: stringValue(entry, 'action_route')
+          })
+        }
+      }
+      return {
+        ok: true,
+        code: 'DELETION_CHECK_LOADED',
+        message: '条件检查完成',
+        canDelete: data['can_delete'] == true,
+        items: items
+      }
+    } catch (error) {
+      return { ok: false, code: 'DELETION_CHECK_PARSE_FAILED', message: '条件检查解析失败', canDelete: false, items: [] }
+    }
+  })
+}
+
+// 发送注销验证码（发往绑定手机号）
+export function sendDeletionSmsCode(): Promise<DeletionSmsResult> {
+  return requestPost(DELETION_SMS_PATH, {}, 'faceto-deletion-sms-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'DELETION_SMS_FAILED', message: businessMessage(result), phoneMasked: '' }
+    }
+    return { ok: true, code: 'DELETION_SMS_SENT', message: '验证码已发送', phoneMasked: stringValue(payload(result.body), 'phone_masked') }
+  })
+}
+
+// 确认注销（不可恢复）
+export function confirmAccountDeletion(code: string): Promise<DeletionConfirmResult> {
+  return requestPost(DELETION_CONFIRM_PATH, {
+    code: code.trim(),
+    confirm: true
+  }, 'faceto-deletion-' + Date.now().toString(), getAccessToken(), false, false).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'DELETION_FAILED', message: businessMessage(result), phoneMasked: '' }
+    }
+    return { ok: true, code: 'DELETION_COMPLETED', message: '账号已注销', phoneMasked: stringValue(payload(result.body), 'phone_masked') }
+  })
+}
+
+// 强制注销（跳过注销条件检查；服务端先清空余额并留痕后清理账号，不可恢复）
+// 仅在用户二次确认“注销后果”后调用
+export function forceConfirmAccountDeletion(): Promise<DeletionConfirmResult> {
+  return requestPost(FORCE_DELETION_PATH, {
+    confirm: true
+  }, 'faceto-force-deletion-' + Date.now().toString(), getAccessToken(), false).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'FORCE_DELETION_FAILED', message: businessMessage(result), phoneMasked: '' }
+    }
+    return { ok: true, code: 'FORCE_DELETION_COMPLETED', message: '账号已注销', phoneMasked: stringValue(payload(result.body), 'phone_masked') }
+  })
+}

@@ -1,0 +1,192 @@
+// 客服帮助真实接口：常见问题、客服工单、工单消息。
+import {
+  SupportFaq,
+  SupportMessageItem,
+  SupportMessageListResult,
+  SupportMessageSendResult,
+  SupportTicketItem,
+  SupportTicketListResult,
+  SupportTicketResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestGetOptionalAuth,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function mapFaq(data: any): SupportFaq {
+  return {
+    id: numberValue(data, 'id'),
+    question: stringValue(data, 'question'),
+    answer: stringValue(data, 'answer'),
+    category: stringValue(data, 'category')
+  }
+}
+
+function mapTicket(data: any): SupportTicketItem {
+  return {
+    ticketNo: stringValue(data, 'ticket_no'),
+    category: stringValue(data, 'category'),
+    subject: stringValue(data, 'subject'),
+    description: stringValue(data, 'description'),
+    status: stringValue(data, 'status'),
+    priority: stringValue(data, 'priority'),
+    relatedOrderNo: stringValue(data, 'related_order_no'),
+    resolution: stringValue(data, 'resolution'),
+    createdAt: stringValue(data, 'created_at'),
+    updatedAt: stringValue(data, 'updated_at'),
+    version: numberValue(data, 'version')
+  }
+}
+
+function mapMessage(data: any): SupportMessageItem {
+  const senderType = stringValue(data, 'sender_type')
+  return {
+    messageId: numberValue(data, 'message_id'),
+    ticketNo: stringValue(data, 'ticket_no'),
+    senderType: senderType,
+    content: stringValue(data, 'content'),
+    sequence: numberValue(data, 'sequence'),
+    clientMessageId: stringValue(data, 'client_message_id'),
+    createdAt: stringValue(data, 'created_at'),
+    isSelf: senderType == 'USER'
+  }
+}
+
+// 常见问题列表（仅启用项）
+export function getSupportFaqList(): Promise<SupportFaq[]> {
+  return requestGetOptionalAuth('/support/faqs/', getAccessToken()).then((result: HttpResult) => {
+    const items: SupportFaq[] = []
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return items
+    }
+    // 该接口 data 直接是 FAQ 数组（非 {items:[...]} 包装），兼容两种结构
+    const data = payload(result.body)
+    if (data == null) {
+      return items
+    }
+    let source: any = data
+    const wrapped = data['items']
+    if (wrapped != null) {
+      source = wrapped
+    }
+    for (let i = 0; i < source.length; i++) {
+      const entry = source[i]
+      if (entry == null) {
+        continue
+      }
+      // 当前响应未返回 is_active 时视为启用
+      const active = entry['is_active']
+      if (active != null && active == false) {
+        continue
+      }
+      items.push(mapFaq(entry))
+    }
+    return items
+  })
+}
+
+// 我的客服工单
+export function getMySupportTickets(): Promise<SupportTicketListResult> {
+  return requestGet('/support/tickets/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SUPPORT_TICKETS_FAILED', message: businessMessage(result), items: [], total: 0 }
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const items: SupportTicketItem[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapTicket(source[i]))
+        }
+      }
+      return { ok: true, code: 'SUPPORT_TICKETS_LOADED', message: '工单已加载', items: items, total: numberValue(data, 'total') }
+    } catch (error) {
+      return { ok: false, code: 'SUPPORT_TICKETS_PARSE_FAILED', message: '工单数据解析失败', items: [], total: 0 }
+    }
+  })
+}
+
+// 创建客服工单
+export function createSupportTicket(category: string, subject: string, description: string, priority: string, relatedOrderNo: string): Promise<SupportTicketResult> {
+  const body: any = {
+    category: category,
+    subject: subject.trim(),
+    description: description.trim(),
+    priority: priority
+  }
+  if (relatedOrderNo.trim().length > 0) {
+    body['related_order_no'] = relatedOrderNo.trim()
+  }
+  return requestPost('/support/tickets/', body, 'faceto-support-ticket-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SUPPORT_TICKET_CREATE_FAILED', message: businessMessage(result), ticket: null }
+      }
+      return { ok: true, code: 'SUPPORT_TICKET_CREATED', message: '工单已提交，客服会尽快回复', ticket: mapTicket(payload(result.body)) }
+    } catch (error) {
+      return { ok: false, code: 'SUPPORT_TICKET_PARSE_FAILED', message: '工单结果解析失败', ticket: null }
+    }
+  })
+}
+
+// 工单详情
+export function getSupportTicketDetail(ticketNo: string): Promise<SupportTicketResult> {
+  return requestGet('/support/tickets/' + encodeURIComponent(ticketNo) + '/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SUPPORT_TICKET_FAILED', message: businessMessage(result), ticket: null }
+      }
+      return { ok: true, code: 'SUPPORT_TICKET_LOADED', message: '工单已加载', ticket: mapTicket(payload(result.body)) }
+    } catch (error) {
+      return { ok: false, code: 'SUPPORT_TICKET_PARSE_FAILED', message: '工单数据解析失败', ticket: null }
+    }
+  })
+}
+
+// 工单消息
+export function getSupportTicketMessages(ticketNo: string): Promise<SupportMessageListResult> {
+  return requestGet('/support/tickets/' + encodeURIComponent(ticketNo) + '/messages/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SUPPORT_MESSAGES_FAILED', message: businessMessage(result), items: [], nextSequence: 0 }
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const items: SupportMessageItem[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapMessage(source[i]))
+        }
+      }
+      return { ok: true, code: 'SUPPORT_MESSAGES_LOADED', message: '消息已加载', items: items, nextSequence: numberValue(data, 'next_sequence') }
+    } catch (error) {
+      return { ok: false, code: 'SUPPORT_MESSAGES_PARSE_FAILED', message: '消息数据解析失败', items: [], nextSequence: 0 }
+    }
+  })
+}
+
+// 发送工单消息（clientMessageId 幂等）
+export function sendSupportTicketMessage(ticketNo: string, content: string, clientMessageId: string): Promise<SupportMessageSendResult> {
+  return requestPost('/support/tickets/' + encodeURIComponent(ticketNo) + '/messages/', {
+    content: content.trim(),
+    client_message_id: clientMessageId
+  }, clientMessageId, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SUPPORT_MESSAGE_SEND_FAILED', message: businessMessage(result), item: null }
+      }
+      return { ok: true, code: 'SUPPORT_MESSAGE_SENT', message: '消息已发送', item: mapMessage(payload(result.body)) }
+    } catch (error) {
+      return { ok: false, code: 'SUPPORT_MESSAGE_PARSE_FAILED', message: '消息结果解析失败', item: null }
+    }
+  })
+}

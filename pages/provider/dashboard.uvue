@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">服务者工作台</text>
 				<view class="nav-placeholder"></view>
@@ -86,7 +86,8 @@
 			<view class="quick-grid">
 				<view v-for="(item, index) in quickItems" :key="item.name" class="quick-item" :class="index % 2 == 0 ? 'quick-item-left' : ''" @click="openQuickAction(item.name)">
 					<view class="quick-icon" :class="item.tone">
-						<text class="quick-icon-text">{{ item.icon }}</text>
+						<image v-if="quickIconSrc(item.name).length > 0" class="ui-icon quick-icon-image" :src="quickIconSrc(item.name)" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+						<text v-else class="quick-icon-text">{{ item.icon }}</text>
 					</view>
 					<text class="quick-name">{{ item.name }}</text>
 				</view>
@@ -102,10 +103,86 @@
 </template>
 
 <script setup lang="uts">
-	import { getProviderDashboard } from '../../services/service-container.uts'
-	import type { ProviderDashboardSummary } from '../../types/models.uts'
+	import { getProviderDashboardData } from '../../services/service-container.uts'
+	import type { ProviderDashboardData, ProviderDashboardResult, ProviderDashboardMetric, ProviderDashboardSummary, ProviderTaskItem } from '../../types/models.uts'
 
-	const dashboard = ref<ProviderDashboardSummary>(getProviderDashboard())
+	function emptyDashboard(): ProviderDashboardSummary {
+		return {
+			todayIncome: '¥0.00',
+			todayOrders: 0,
+			tasks: [],
+			metrics: []
+		}
+	}
+
+	const dashboard = ref<ProviderDashboardSummary>(emptyDashboard())
+
+	// 真实接口映射：今日概览 + 待处理事项 + 周期数据概览
+	function applyDashboard(data: ProviderDashboardData) {
+		const tasks: ProviderTaskItem[] = []
+		tasks.push({
+			id: 'new-order',
+			title: '新订单',
+			description: '有新订单等待你接单',
+			count: data.newOrderCount,
+			status: '待处理'
+		})
+		tasks.push({
+			id: 'pending-confirm',
+			title: '待确认',
+			description: '服务完成，等待用户确认',
+			count: data.pendingConfirmCount,
+			status: '待确认'
+		})
+		tasks.push({
+			id: 'pending-review',
+			title: '待评价',
+			description: '订单已完成，用户尚未评价',
+			count: data.pendingReviewCount,
+			status: '待评价'
+		})
+		const metrics: ProviderDashboardMetric[] = []
+		metrics.push({
+			label: '主页浏览',
+			value: data.trackingAvailable ? data.overviewViewCount.toString() : '--'
+		})
+		metrics.push({
+			label: '独立访客',
+			value: data.trackingAvailable ? data.overviewVisitorCount.toString() : '--'
+		})
+		metrics.push({
+			label: '周期订单',
+			value: data.overviewCreatedOrders.toString()
+		})
+		metrics.push({
+			label: '周期收入',
+			value: data.overviewIncomeDisplay
+		})
+		dashboard.value = {
+			todayIncome: data.todayIncome,
+			todayOrders: data.todayOrders,
+			tasks: tasks,
+			metrics: metrics
+		}
+	}
+
+	function loadDashboard() {
+		getProviderDashboardData('7d').then((result: ProviderDashboardResult) => {
+			if (result.ok && result.dashboard != null) {
+				applyDashboard(result.dashboard)
+				return
+			}
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'none'
+			})
+		})
+	}
+
+	onShow(() => {
+		loadDashboard()
+	})
 	const quickItems = [
 		{ name: '订单管理', icon: '☷', tone: 'tone-warm' },
 		{ name: '服务管理', icon: '▤', tone: 'tone-brand' },
@@ -126,6 +203,19 @@
 				})
 			}
 		})
+	}
+
+	function quickIconSrc(name: string): string {
+		if (name == '订单管理') {
+			return '/static/ui/icon-order.png'
+		}
+		if (name == '排期管理') {
+			return '/static/ui/icon-time.png'
+		}
+		if (name == '认证中心') {
+			return '/static/ui/icon-check.png'
+		}
+		return ''
 	}
 
 	function openProviderProfile() {

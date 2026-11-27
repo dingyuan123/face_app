@@ -253,8 +253,8 @@
 
 - 按 Figma 样图还原服务者信息、五星评分、评价标签、评价文本、匿名评价和提交操作。
 - 评价页仅聊天/表单内容区域可滚动，底部提交栏固定。
-- 订单列表新增“待评价”状态和“去评价”操作。
-- 订单列表“待评价”操作与个人中心“我的评价”入口均已接通 C18。
+- 订单评价入口由订单完成状态和评价状态共同控制，不再单独维护“待评价”Tab。
+- 已完成且未评价的订单显示“去评价”操作；个人中心“我的评价”入口继续接通 C18。
 - 评价提交使用 Mock 结果，不伪造真实评价入库。
 
 ### C20 编辑资料页实现
@@ -270,7 +270,7 @@
 - 按两张 Figma 样图还原“我评价的”和“我收到的”评价列表。
 - 支持服务者头像、评价角色、服务信息、评分、日期、评价内容和标签。
 - 个人中心“我的评价”接通 C24。
-- 订单待评价入口继续进入 C18 发表评价页。
+- 已完成且未评价的订单入口继续进入 C18 发表评价页。
 - 当前评价内容为 Mock 数据，后续接入真实评价 API。
 
 ### C39/C40 关于我们与客服帮助页实现
@@ -334,6 +334,29 @@
 - 页面尺寸使用 UniApp x `rpx`，底部保存草稿和提交审核栏固定。
 - 当前保存、提交审核、封面选择和编辑回填使用 Mock，不代表真实服务审核结果。
 
+## 订单状态动作（后端已确认）
+
+- 订单动作接口为 `POST /orders/{order_no}/actions/{action}/`，`action` 使用小写枚举：`accept`、`start`、`complete`、`confirm`。
+- 状态流转：`PENDING_ACCEPT` → `PENDING_SERVICE` → `IN_SERVICE` → `PENDING_CONFIRM` → `COMPLETED`。
+- 执行角色：`accept/start/complete` 由服务者执行，`confirm` 由普通用户执行。
+- 订单状态操作必须二次确认，包括接单、开始履约、完成服务、用户确认完成、拒单和取消订单。
+- 客户端继续兼容旧状态值 `PENDING_ACCEPTANCE`、`PENDING_FULFILLMENT`、`IN_PROGRESS`，避免历史订单展示异常。
+
+## 订单评价入口（用户已确认）
+
+- “去评价”入口只在 `progress.current_status == COMPLETED` 且 `progress.review_status == NOT_REVIEWED` 时展示。
+- 订单列表不再展示“待评价”Tab；已完成但未评价的订单在列表和订单详情显示“去评价”。
+- 订单评价提交、订单评价查询和评价标签读取走真实接口：`GET/POST /orders/{order_no}/reviews/`、`GET /review-options/tags/`。
+- 当前 OpenAPI 没有“我的评价列表”接口，我的评价页暂保留 Mock；后续如需真实列表，需要后端补充用户评价列表接口。
+
+## 收款方式与收益提现（后端已确认）
+
+- 收款方式支持 `BANK_CARD`、`ALIPAY`、`WECHAT_PAY`，接口返回脱敏账户信息，客户端不持久化完整账号。
+- 收款方式接口为 `/payout-methods/`，支持绑定、设为默认和停用；创建、默认设置和停用均使用版本并发控制。
+- 提现统一走 `/withdrawals/`，账户类型使用 `PROVIDER_INCOME` 或 `REFERRAL_REWARD`，提交 `payout_method_id`、`amount_minor` 和收益账户 `expected_version`。
+- 用户钱包入口管理收款方式，并提供 `REFERRAL_REWARD` 提现入口；服务者收入提现使用 `PROVIDER_INCOME`。
+- 我的评价使用 `/me/reviews/`，服务者评价管理使用 `/provider-reviews/`，服务者回复使用 `/provider-reviews/{review_id}/reply/`。
+
 ## 待确认
 
 - 设计源文件是否还有比工作区当前文件更新的版本；当前版本文件名为 `见面聊_全页面整理与Figma_AI提示词_珊瑚粉暖橙主题版.md`。
@@ -349,6 +372,9 @@
 - 个人中心工作台入口的精确展示条件和审核状态文案。
 - 是否需要在第一阶段加入路由守卫的自动化测试，还是以人工流程验证为主。
 
+- 【已确认】聊天 WebSocket 推送帧为顶层 `event` + 平铺字段（`message.created`/`message.ack`/`read.updated`），无 data 包装；消息发送走 HTTP、WS 只收广播，按 `client_message_id`/`message_no` 去重。【已确认并实现】连接建立收到 `connection.ready` 后必须发送 `{"action":"subscribe","conversation_id":...}` 才能收到会话广播，订阅成功返回 `subscription.confirmed`（含 latest_sequence），客户端先订阅再拉历史并去重，重连后自动恢复订阅；保活按后端建议发 `{"action":"ping"}`（pong 上线前服务端回 event=error，客户端同样视为存活），90 秒无任何帧主动重连。
+- 聊天消息是否只支持 TEXT/IMAGE/SYSTEM（第一阶段语音/位置消息按“后续阶段”占位）。
+
 ## 技术待验证
 
 - HBuilderX `5.26.2026091802` 对当前 UniApp x、Vapor、UTS 语法和目标平台编译的实际支持情况。
@@ -361,3 +387,7 @@
 - UTS 对路由参数、持久化、错误模型、Mock 切换和共享状态的推荐实现方式。
 - Vapor 模式对第一阶段页面和组件样式的兼容性。
 - 设计源文件中的颜色、字体、圆角、间距和页面结构如何映射到 `.uvue` 样式与条件编译。
+
+## 工程排障约定（已确认）
+
+- **自定义调试基座坑**：原生组件（如 `web-view`）在旧的自定义调试基座上会出现“静默失效”（不显示、不报错、无事件），而 HBuilderX 标准基座正常。排查顺序：同一代码先在标准基座对比验证；标准基座正常而自定义基座异常时，直接提醒用户用当前 HBuilderX 重新制作自定义调试基座（保留 manifest 中 uni-oauth/uni-map/uni-location 等模块配置）。多次排查无果时优先提醒重建基座，不要继续在页面代码里打转。

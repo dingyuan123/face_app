@@ -1,0 +1,176 @@
+// 服务者工作台 / 数据看板真实接口：GET /provider-dashboard/?range=7d|30d
+import {
+  ProviderAnalyticsMetric,
+  ProviderDashboardData,
+  ProviderDashboardResult,
+  ProviderFunnelItem,
+  ProviderTrendPoint
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function deltaText(value: number | null): string {
+  if (value == null) {
+    return '--'
+  }
+  const sign = value > 0 ? '+' : ''
+  return sign + value.toFixed(1) + '%'
+}
+
+function trendLevel(incomeMinor: number, maxMinor: number): number {
+  if (maxMinor <= 0 || incomeMinor <= 0) {
+    return 1
+  }
+  const level = 1 + Math.round(6 * incomeMinor / maxMinor)
+  if (level < 1) {
+    return 1
+  }
+  if (level > 7) {
+    return 7
+  }
+  return level
+}
+
+function failedDashboard(message: string, code: string): ProviderDashboardResult {
+  return { ok: false, code: code, message: message, dashboard: null }
+}
+
+export function getProviderDashboardData(range: string): Promise<ProviderDashboardResult> {
+  const rangeKey = range == '30d' ? '30d' : '7d'
+  return requestGet('/provider-dashboard/?range=' + rangeKey, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedDashboard(businessMessage(result), 'PROVIDER_DASHBOARD_FAILED')
+      }
+      const data = payload(result.body)
+      const today = data['today']
+      const pending = today != null ? today['pending_items'] : null
+      const overview = data['overview']
+      const comparison = data['comparison']
+      const trackingAvailable = overview != null && overview['tracking_available'] == true
+
+      // 概览指标：无浏览分析数据时浏览/访客/转化展示 --，不伪造数据
+      const metrics: ProviderAnalyticsMetric[] = []
+      metrics.push({
+        label: '浏览量',
+        value: trackingAvailable ? numberValue(overview, 'view_count').toString() : '--',
+        delta: trackingAvailable ? deltaText(comparison != null ? comparison['view_count_delta_percent'] : null) : '--'
+      })
+      metrics.push({
+        label: '访客数',
+        value: trackingAvailable ? numberValue(overview, 'visitor_count').toString() : '--',
+        delta: trackingAvailable ? deltaText(comparison != null ? comparison['visitor_count_delta_percent'] : null) : '--'
+      })
+      metrics.push({
+        label: '订单量',
+        value: numberValue(overview, 'created_order_count').toString(),
+        delta: deltaText(comparison != null ? comparison['order_count_delta_percent'] : null)
+      })
+      let conversionText = '--'
+      if (trackingAvailable) {
+        const bps = overview != null ? overview['conversion_rate_bps'] : null
+        conversionText = bps == null ? '0.00%' : (numberValue(overview, 'conversion_rate_bps') / 100).toFixed(2) + '%'
+      }
+      metrics.push({
+        label: '转化率',
+        value: conversionText,
+        delta: trackingAvailable ? deltaText(comparison != null ? comparison['conversion_rate_delta_percent'] : null) : '--'
+      })
+      metrics.push({
+        label: '收入',
+        value: stringValue(overview, 'income_display'),
+        delta: deltaText(comparison != null ? comparison['income_delta_percent'] : null)
+      })
+
+      // 收入趋势
+      const trendItems: ProviderTrendPoint[] = []
+      let maxIncomeMinor = 0
+      const trendSource = data['income_trend']
+      if (trendSource != null) {
+        for (let i = 0; i < trendSource.length; i++) {
+          const minor = numberValue(trendSource[i], 'income_minor')
+          if (minor > maxIncomeMinor) {
+            maxIncomeMinor = minor
+          }
+        }
+        for (let i = 0; i < trendSource.length; i++) {
+          const entry = trendSource[i]
+          const date = stringValue(entry, 'date')
+          trendItems.push({
+            label: date.length > 5 ? date.substring(5) : date,
+            value: stringValue(entry, 'income_display'),
+            level: trendLevel(numberValue(entry, 'income_minor'), maxIncomeMinor)
+          })
+        }
+      }
+
+      // 转化漏斗
+      const funnelItems: ProviderFunnelItem[] = []
+      let maxCount = 0
+      const funnelSource = data['funnel']
+      if (funnelSource != null) {
+        for (let i = 0; i < funnelSource.length; i++) {
+          const count = numberValue(funnelSource[i], 'count')
+          if (count > maxCount) {
+            maxCount = count
+          }
+        }
+        for (let i = 0; i < funnelSource.length; i++) {
+          const entry = funnelSource[i]
+          const count = numberValue(entry, 'count')
+          funnelItems.push({
+            label: stringValue(entry, 'label'),
+            value: count.toString(),
+            ratio: maxCount > 0 ? count / maxCount : 0
+          })
+        }
+      }
+
+      // 经营建议
+      const suggestions: string[] = []
+      const suggestionSource = data['suggestions']
+      if (suggestionSource != null) {
+        for (let i = 0; i < suggestionSource.length; i++) {
+          const text = suggestionSource[i].toString()
+          if (text.length > 0) {
+            suggestions.push(text)
+          }
+        }
+      }
+
+      return {
+        ok: true,
+        code: 'PROVIDER_DASHBOARD_LOADED',
+        message: '数据看板已加载',
+        dashboard: {
+          todayIncome: stringValue(today, 'income_display'),
+          todayOrders: numberValue(today, 'created_order_count'),
+          newOrderCount: numberValue(pending, 'new_order_count'),
+          pendingConfirmCount: numberValue(pending, 'pending_confirm_count'),
+          pendingReviewCount: numberValue(pending, 'pending_review_count'),
+          overviewViewCount: numberValue(overview, 'view_count'),
+          overviewVisitorCount: numberValue(overview, 'visitor_count'),
+          overviewCreatedOrders: numberValue(overview, 'created_order_count'),
+          overviewCompletedOrders: numberValue(overview, 'completed_order_count'),
+          overviewConversionText: conversionText,
+          overviewIncomeDisplay: stringValue(overview, 'income_display'),
+          trackingAvailable: trackingAvailable,
+          suggestions: suggestions,
+          overviewMetrics: metrics,
+          trend: trendItems,
+          funnel: funnelItems
+        }
+      }
+    } catch (error) {
+      return failedDashboard('数据看板解析失败', 'PROVIDER_DASHBOARD_PARSE_FAILED')
+    }
+  })
+}

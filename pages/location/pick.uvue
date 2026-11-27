@@ -1,0 +1,759 @@
+<template>
+	<view class="page">
+		<view class="nav-bar">
+			<view class="nav-button" @click="goBack">
+				<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+			</view>
+			<text class="nav-title">选择地点</text>
+			<view class="nav-placeholder"></view>
+		</view>
+
+		<view class="search-box">
+			<image class="ui-icon" src="/static/search/search.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+			<input
+				class="search-input"
+				:value="query"
+				confirm-type="search"
+				placeholder="搜索地点"
+				placeholder-class="search-placeholder"
+				@input="onQueryInput"
+				@confirm="runSearch"
+			/>
+			<view v-if="query.length > 0" class="clear-button" @click="clearQuery">
+				<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
+			</view>
+		</view>
+
+		<scroll-view class="category-scroll" direction="horizontal" :show-scrollbar="false">
+			<view class="category-row">
+				<view
+					v-for="category in categories"
+					:key="category.code"
+					class="category-button"
+					:class="activeCategory == category.code ? 'category-active' : ''"
+					@click="selectCategory(category.code)"
+				>
+					<text class="category-name" :class="activeCategory == category.code ? 'category-name-active' : ''">{{ category.label }}</text>
+				</view>
+			</view>
+		</scroll-view>
+
+		<view class="map-wrap">
+			<map
+				class="map"
+				:latitude="centerLatitude"
+				:longitude="centerLongitude"
+				:markers="markers"
+				:show-location="true"
+				@markertap="onMarkerTap"
+			></map>
+			<view class="map-location-chip">
+				<image class="ui-icon" src="/static/ui/icon-location-city.png" mode="aspectFit" style="width: 22rpx; height: 22rpx;"></image>
+				<text class="map-location-text">{{ locationLabel }}</text>
+			</view>
+			<view class="map-target-button" @click="useMyLocation">
+				<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+			</view>
+		</view>
+
+		<view class="result-head">
+			<text class="result-title">{{ resultTitle() }}</text>
+			<text class="result-count">{{ searching ? '搜索中' : (locations.length.toString() + ' 个地点') }}</text>
+			<text class="result-area">当前地图范围</text>
+		</view>
+
+		<scroll-view class="result-scroll" direction="vertical" :show-scrollbar="false">
+			<view v-if="searching" class="loading-list">
+				<view v-for="index in 3" :key="index" class="loading-item">
+					<view class="loading-dot"></view>
+					<view class="loading-copy">
+						<view class="loading-line loading-line-long"></view>
+						<view class="loading-line loading-line-short"></view>
+					</view>
+				</view>
+				<text class="loading-tip">正在查找当前地图范围内的地点，请稍候</text>
+				<text class="loading-subtip">搜索完成后，即可选择见面地点</text>
+			</view>
+
+			<view v-else-if="locations.length == 0" class="empty-result">
+				<image class="empty-icon" src="/static/ui/icon-search.png" mode="aspectFit"></image>
+				<text class="empty-title">没有找到相关地点</text>
+				<text class="empty-desc">当前地图范围内暂无“{{ query.length > 0 ? query : activeCategoryName() }}”相关地点</text>
+				<text class="empty-subdesc">试试修改关键词，或扩大搜索范围</text>
+				<view class="empty-actions">
+					<view class="empty-button primary" @click="focusSearch">
+						<text class="empty-button-text">修改关键词</text>
+					</view>
+					<view class="empty-button outline" @click="useMyLocation">
+						<text class="empty-button-outline-text">扩大搜索范围</text>
+					</view>
+				</view>
+				<text class="empty-tip">仅显示当前地图范围内的搜索结果</text>
+				<text class="empty-tip">找到地点后，即可选择为见面地点</text>
+			</view>
+
+			<view v-else class="location-list">
+				<view
+					v-for="(item, index) in locations"
+					:key="item.id"
+					class="location-item"
+					:class="selectedLocation != null && selectedLocation.id == item.id ? 'location-item-active' : ''"
+					@click="selectLocation(item)"
+				>
+					<view class="location-index" :class="selectedLocation != null && selectedLocation.id == item.id ? 'location-index-active' : ''">
+						<text class="location-index-text" :class="selectedLocation != null && selectedLocation.id == item.id ? 'location-index-text-active' : ''">{{ index + 1 }}</text>
+					</view>
+					<view class="location-main">
+						<text class="location-name">{{ item.name }}</text>
+						<text class="location-address">{{ item.address }}</text>
+					</view>
+					<view class="location-side">
+						<image v-if="selectedLocation != null && selectedLocation.id == item.id" class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+						<image v-else class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
+						<text class="location-distance">{{ item.distance }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="bottom-space"></view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="selected-copy">
+				<text class="selected-label">已选地点</text>
+				<text class="selected-value">{{ selectedLocation != null ? selectedLocation.name : '请选择地点' }}</text>
+			</view>
+			<view class="confirm-button" :class="selectedLocation != null ? '' : 'confirm-disabled'" @click="confirmLocation">
+				<text class="confirm-text">确认地点</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { getLocationQuickKeywordsData, searchLocationItemsData } from '../../services/service-container.uts'
+	import type { LocationQuickKeywordItem, LocationQuickKeywordListResult, LocationSearchItem, LocationSearchListResult, LocationSelection } from '../../types/models.uts'
+
+	const categories = ref<LocationQuickKeywordItem[]>([])
+	const query = ref('')
+	const activeCategory = ref('')
+	const locations = ref<LocationSearchItem[]>([])
+	const selectedLocation = ref<LocationSearchItem | null>(null)
+	const markers = ref<any[]>([])
+	const searching = ref(false)
+	const centerLatitude = ref(31.2234)
+	const centerLongitude = ref(121.4456)
+	const locationLabel = ref('上海 · 静安寺')
+	const hasSearched = ref(false)
+
+	onLoad((options) => {
+		if (options != null) {
+			const latitude = options['latitude'] as string
+			const longitude = options['longitude'] as string
+			if (latitude != null && latitude.length > 0) {
+				centerLatitude.value = Number(latitude)
+			}
+			if (longitude != null && longitude.length > 0) {
+				centerLongitude.value = Number(longitude)
+			}
+		}
+		initializeLocation()
+	})
+
+	function initializeLocation() {
+		uni.getLocation({
+			type: 'gcj02',
+			success: (result) => {
+				centerLatitude.value = result.latitude
+				centerLongitude.value = result.longitude
+				locationLabel.value = '当前位置附近'
+				loadPageData()
+			},
+			fail: () => {
+				uni.showToast({
+					title: '定位失败，已显示默认地图范围',
+					position: 'bottom',
+					icon: 'none'
+				})
+				loadPageData()
+			}
+		})
+	}
+
+	function onQueryInput(event: InputEvent) {
+		query.value = event.detail.value
+		runSearch()
+	}
+
+	function clearQuery() {
+		query.value = ''
+		runSearch()
+	}
+
+	function selectCategory(code: string) {
+		activeCategory.value = code
+		query.value = ''
+		runSearch()
+	}
+
+	function activeCategoryName(): string {
+		for (let i = 0; i < categories.value.length; i++) {
+			if (categories.value[i].code == activeCategory.value) {
+				return categories.value[i].label
+			}
+		}
+		return '地点'
+	}
+
+	function resultTitle(): string {
+		const keyword = query.value.trim()
+		if (keyword.length > 0) {
+			return '附近' + keyword
+		}
+		return '附近' + activeCategoryName()
+	}
+
+	function loadPageData() {
+		getLocationQuickKeywordsData().then((result: LocationQuickKeywordListResult) => {
+			if (result.ok) {
+				const next: LocationQuickKeywordItem[] = []
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+				categories.value = next
+				if (activeCategory.value.length == 0 && next.length > 0) {
+					activeCategory.value = next[0].code
+				}
+			}
+			runSearch()
+		})
+	}
+
+	function runSearch() {
+		searching.value = true
+		hasSearched.value = true
+		searchLocationItemsData(query.value.trim(), query.value.trim().length > 0 ? '' : activeCategory.value, centerLatitude.value, centerLongitude.value, 2000).then((result: LocationSearchListResult) => {
+			searching.value = false
+			const next: LocationSearchItem[] = []
+			if (result.ok) {
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+			}
+			locations.value = next
+			selectedLocation.value = next.length > 0 ? next[0] : null
+			buildMarkers(next)
+		})
+	}
+
+	function buildMarkers(items: LocationSearchItem[]) {
+		const next: any[] = []
+		for (let i = 0; i < items.length; i++) {
+			next.push({
+				id: i + 1,
+				latitude: items[i].latitude,
+				longitude: items[i].longitude,
+				iconPath: '/static/ui/icon-location.png',
+				width: 36,
+				height: 36,
+				callout: {
+					content: (i + 1).toString() + ' ' + items[i].name,
+					color: '#253047',
+					fontSize: 12,
+					borderRadius: 10,
+					bgColor: '#FFFFFF',
+					padding: 6,
+					display: 'ALWAYS'
+				}
+			})
+		}
+		markers.value = next
+	}
+
+	function selectLocation(item: LocationSearchItem) {
+		selectedLocation.value = item
+		centerLatitude.value = item.latitude
+		centerLongitude.value = item.longitude
+	}
+
+	function onMarkerTap(event: any) {
+		const markerId = event.detail != null && event.detail.markerId != null ? event.detail.markerId : event.markerId
+		const index = Number(markerId) - 1
+		if (index >= 0 && index < locations.value.length) {
+			selectLocation(locations.value[index])
+		}
+	}
+
+	function useMyLocation() {
+		uni.getLocation({
+			type: 'gcj02',
+			success: (result) => {
+				centerLatitude.value = result.latitude
+				centerLongitude.value = result.longitude
+				locationLabel.value = '当前位置附近'
+				runSearch()
+			},
+			fail: () => {
+				uni.showToast({
+					title: '无法获取当前位置',
+					position: 'bottom',
+					icon: 'none'
+				})
+			}
+		})
+	}
+
+	function focusSearch() {
+		uni.showToast({
+			title: '请在搜索框输入新的关键词',
+			position: 'bottom',
+			icon: 'none'
+		})
+	}
+
+	function confirmLocation() {
+		if (selectedLocation.value == null) {
+			uni.showToast({
+				title: '请先选择地点',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		const item = selectedLocation.value
+		if (item.selectionToken.length == 0) {
+			uni.showToast({
+				title: '地点凭证已失效，请重新搜索',
+				position: 'bottom',
+				icon: 'none'
+			})
+			runSearch()
+			return
+		}
+		const selection: LocationSelection = {
+			name: item.name,
+			address: item.address,
+			latitude: item.latitude,
+			longitude: item.longitude,
+			locationSelectionToken: item.selectionToken
+		}
+		uni.setStorageSync('faceto.selected-location', JSON.stringify(selection))
+		uni.navigateBack({
+			delta: 1
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/order/confirm'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF9F5;
+	}
+
+	.nav-bar {
+		height: 128rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.search-box {
+		height: 80rpx;
+		flex-direction: row;
+		align-items: center;
+		margin: 20rpx 32rpx 0;
+		padding: 0 28rpx;
+		background-color: #FFF8F6;
+		border: 2rpx solid #FFD9D8;
+		border-radius: 36rpx;
+	}
+
+	.search-input {
+		flex: 1;
+		height: 104rpx;
+		margin-left: 20rpx;
+		font-size: 34rpx;
+		color: #253047;
+	}
+
+	.search-placeholder {
+		font-size: 32rpx;
+		color: #B9AAA5;
+	}
+
+	.clear-button {
+		width: 64rpx;
+		height: 64rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.category-scroll {
+		margin-top: 28rpx;
+	}
+
+	.category-row {
+		flex-direction: row;
+		padding: 0 32rpx;
+	}
+
+	.category-button {
+		align-items: center;
+		justify-content: center;
+		margin-right: 20rpx;
+		padding: 10rpx 20rpx;
+		background-color: #FFFFFF;
+		border: 2rpx solid #F4D6D3;
+		border-radius: 1998rpx;
+	}
+
+	.category-active {
+		background-color: #FFF0F2;
+		border-color: #FFB9C1;
+	}
+
+	.category-name {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: #6D625D;
+	}
+
+	.category-name-active {
+		color: #FD5A6B;
+	}
+
+	.map-wrap {
+		position: relative;
+		height: 400rpx;
+		margin-top: 28rpx;
+		overflow: hidden;
+	}
+
+	.map {
+		width: 100%;
+		height: 400rpx;
+	}
+
+	.map-location-chip {
+		position: absolute;
+		left: 32rpx;
+		top: 32rpx;
+		height: 68rpx;
+		flex-direction: row;
+		align-items: center;
+		padding: 0 24rpx;
+		background-color: #FFFFFF;
+		border: 2rpx solid #E7E1DE;
+		border-radius: 1998rpx;
+	}
+
+	.map-location-text {
+		margin-left: 10rpx;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.map-target-button {
+		position: absolute;
+		right: 36rpx;
+		bottom: 36rpx;
+		width: 96rpx;
+		height: 96rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFFFFF;
+		border: 2rpx solid #F5DED5;
+		border-radius: 32rpx;
+	}
+
+	.result-head {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		padding: 0 36rpx;
+		background-color: #FFFFFF;
+	}
+
+	.result-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.result-count {
+		margin-left: 20rpx;
+		font-size: 28rpx;
+		color: #A1958F;
+	}
+
+	.result-area {
+		margin-left: auto;
+		font-size: 26rpx;
+		color: #A1958F;
+	}
+
+	.result-scroll {
+		flex: 1;
+		min-height: 0;
+		background-color: #FFFFFF;
+	}
+
+	.location-item {
+		flex-direction: row;
+		align-items: center;
+		min-height: 120rpx;
+		padding: 0 36rpx;
+		border-bottom: 2rpx solid #F5EDE9;
+	}
+
+	.location-item-active {
+		background-color: #FFF0F2;
+	}
+
+	.location-index {
+		width: 68rpx;
+		height: 68rpx;
+		align-items: center;
+		justify-content: center;
+		margin-right: 24rpx;
+		background-color: #FFF0F2;
+		border: 2rpx solid #FFB8C0;
+		border-radius: 50%;
+	}
+
+	.location-index-active {
+		background-color: #FD5A6B;
+		border-color: #FD5A6B;
+	}
+
+	.location-index-text {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.location-index-text-active {
+		color: #FFFFFF;
+	}
+
+	.location-main {
+		flex: 1;
+	}
+
+	.location-name {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.location-address {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.location-side {
+		align-items: flex-end;
+		justify-content: center;
+	}
+
+	.location-distance {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #A1958F;
+	}
+
+	.loading-item {
+		flex-direction: row;
+		align-items: center;
+		height: 120rpx;
+		padding: 0 36rpx;
+		border-bottom: 2rpx solid #F5EDE9;
+	}
+
+	.loading-dot {
+		width: 68rpx;
+		height: 68rpx;
+		margin-right: 24rpx;
+		background-color: #F8EDEA;
+		border-radius: 50%;
+	}
+
+	.loading-copy {
+		flex: 1;
+	}
+
+	.loading-line {
+		height: 24rpx;
+		background-color: #F5E7E3;
+		border-radius: 1998rpx;
+	}
+
+	.loading-line-long {
+		width: 70%;
+	}
+
+	.loading-line-short {
+		width: 45%;
+		margin-top: 20rpx;
+	}
+
+	.loading-tip,
+	.empty-tip {
+		margin-top: 36rpx;
+		text-align: center;
+		font-size: 26rpx;
+		color: #A1958F;
+	}
+
+	.loading-subtip {
+		margin-top: 16rpx;
+		text-align: center;
+		font-size: 30rpx;
+		color: #253047;
+	}
+
+	.empty-result {
+		padding: 64rpx 48rpx 48rpx;
+		align-items: center;
+	}
+
+	.empty-icon {
+		width: 96rpx;
+		height: 96rpx;
+	}
+
+	.empty-title {
+		margin-top: 28rpx;
+		font-size: 44rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.empty-desc,
+	.empty-subdesc {
+		margin-top: 20rpx;
+		text-align: center;
+		font-size: 28rpx;
+		line-height: 42rpx;
+		color: #8D817B;
+	}
+
+	.empty-actions {
+		flex-direction: row;
+		margin-top: 44rpx;
+	}
+
+	.empty-button {
+		width: 256rpx;
+		height: 84rpx;
+		align-items: center;
+		justify-content: center;
+		margin: 0 14rpx;
+		border-radius: 24rpx;
+	}
+
+	.empty-button.primary {
+		background-color: #FD5A6B;
+	}
+
+	.empty-button.outline {
+		border: 2rpx solid #FFB8C0;
+	}
+
+	.empty-button-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.empty-button-outline-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.action-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 164rpx;
+		flex-direction: row;
+		align-items: center;
+		padding: 24rpx 36rpx;
+		padding-bottom: calc(24rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 2rpx solid #F5DED5;
+	}
+
+	.selected-copy {
+		flex: 1;
+	}
+
+	.selected-label {
+		font-size: 24rpx;
+		color: #A1958F;
+	}
+
+	.selected-value {
+		margin-top: 8rpx;
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.confirm-button {
+		width: 252rpx;
+		height: 80rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 16rpx;
+	}
+
+	.confirm-disabled {
+		background-color: #D9C9C5;
+	}
+
+	.confirm-text {
+		font-size: 34rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.bottom-space {
+		height: 60rpx;
+	}
+</style>

@@ -5,19 +5,31 @@ import {
   HomeFeedPageResult,
   ProviderOptionItem,
   MessageThread,
-  MomentsPost,
   NewsArticle,
   ProfileSummary,
+  ProfileSummaryResult,
   ProviderApplicationDraft,
   SearchResultItem,
   ProviderApplicationRecord,
   ProviderDetail,
+  ProviderPublicDetailResult,
+  ProviderReviewListResult,
+  ProviderAvailabilityListResult,
   ProviderSubmitResult,
   ServiceDetail,
-  MomentDetail,
+  MomentCategoryListResult,
+  PublicMomentDetailResult,
+  PublicMomentNeighborsResult,
+  PublicMomentPageResult,
   OrderDetail,
   OrderDraft,
   OrderListItem,
+  OrderDetailLoadResult,
+  OrderListLoadResult,
+  OrderSummaryResult,
+  ProviderOrderActionResult,
+  ProviderOrderDetailLoadResult,
+  ProviderOrderListResult,
   FavoriteItem,
   FollowingMoment,
   FollowingProvider,
@@ -28,8 +40,24 @@ import {
   MembershipSummary,
   ChatMessage,
   NewsDetail,
+  NewsArticleListResult,
+  NewsCategoryListResult,
+  NewsDetailResult,
   ProfileEditDraft,
   ReviewListItem,
+  MyReviewListResult,
+  ProviderReviewManagementListResult,
+  PayoutMethodActionResult,
+  LocationSearchListResult,
+  LocationQuickKeywordListResult,
+  PayoutMethodListResult,
+  EarningsAccountResult,
+  EarningsTransactionListResult,
+  WithdrawalActionResult,
+  WithdrawalListResult,
+  ReviewTagListResult,
+  OrderReviewActionResult,
+  OrderReviewLoadResult,
   MomentPublishDraft,
   ProviderDashboardSummary,
   ProviderProfileDraft,
@@ -38,6 +66,16 @@ import {
   ProviderScheduleDay,
   ProviderScheduleSlot,
   ProviderScheduleSnapshot,
+  ProviderScheduleBulkResult,
+  ProviderScheduleCalendarResult,
+  ProviderScheduleDayResult,
+  ProviderScheduleRuleListResult,
+  ProviderScheduleRuleResult,
+  ProviderScheduleSlotResult,
+  BookingOrderResult,
+  OrderQuoteResult,
+  WalletLoadResult,
+  WalletTransactionListResult,
   ProviderOrderItem,
   ProviderOrderDetail,
   ProviderEarningsSummary,
@@ -62,8 +100,57 @@ import {
   ProviderMomentDraftInput,
   ProviderMomentListResult,
   ProviderMomentResult,
-  MomentMountableServiceListResult
-} from '../types/models.uts'
+  MomentMountableServiceListResult,
+  FavoriteActionResult,
+  FollowActionResult,
+  MomentLikeResult,
+  MomentCommentListResult,
+  MomentCommentActionResult,
+  ChatConversation,
+  ChatConversationListResult,
+  ChatMessageItem,
+  HomeCacheData,
+  ChatConversationResult,
+  ChatMessageListResult,
+  ChatSendResult,
+  ChatReadResult,
+  ChatSocketEvent,
+  SearchListResult,
+  SharePosterData,
+  SharePosterResult,
+  ReferralOverviewResult,
+  ReferralRewardsResult,
+  ReferralShareLinkResult,
+  IdentityVerificationResult,
+  ProviderDashboardResult,
+  SupportFaq,
+  SupportMessageListResult,
+  SupportMessageSendResult,
+  SupportTicketItem,
+  SupportTicketListResult,
+  SupportTicketResult,
+  CompanyProfileResult,
+  DeletionCheckResult,
+  DeletionConfirmResult,
+  DeletionSmsResult,
+  TrendingKeywordResult,
+  AccountSecurityData,
+  AccountSecurityResult,
+  PasswordChangeResult,
+  PasswordResetResult,
+  PhoneChangeConfirmResult,
+  PhoneChangeStartResult,
+  SecuritySmsResult,
+  CouponClaimResult,
+  CouponListResult,
+  CouponData,
+  MembershipSummaryResult,
+  MembershipSummaryData,
+  MembershipPlanListResult,
+  MembershipPlanData,
+  MembershipPurchaseResult,
+  MembershipPurchaseListResult,
+  MembershipPurchaseData} from '../types/models.uts'
 import * as mockAuth from './mock-auth.uts'
 import * as authApi from './auth-api.uts'
 import * as mockPublic from './mock-public.uts'
@@ -104,6 +191,33 @@ import * as providerApi from './provider-api.uts'
 import * as profileApi from './profile-api.uts'
 import * as providerBusinessApi from './provider-business-api.uts'
 import * as providerMomentsApi from './provider-moments-api.uts'
+import * as momentsApi from './moments-api.uts'
+import * as providerPublicApi from './provider-public-api.uts'
+import * as socialApi from './social-api.uts'
+import * as providerScheduleApi from './provider-schedule-api.uts'
+import * as ordersApi from './orders-api.uts'
+import * as walletApi from './wallet-api.uts'
+import * as reviewApi from './review-api.uts'
+import * as financeApi from './finance-api.uts'
+import * as locationApi from './location-api.uts'
+import * as newsApi from './news-api.uts'
+import * as providerLocationApi from './provider-location-api.uts'
+import * as chatApi from './chat-api.uts'
+import * as chatSocket from './chat-socket.uts'
+import * as messageNotifier from './message-notifier.uts'
+import * as searchApi from './search-api.uts'
+import * as shareApi from './share-api.uts'
+import * as referralApi from './referral-api.uts'
+import * as referralContext from './referral-context.uts'
+import * as identityApi from './identity-api.uts'
+import * as providerDashboardApi from './provider-dashboard-api.uts'
+import * as supportApi from './support-api.uts'
+import * as companyApi from './company-api.uts'
+import * as accountApi from './account-api.uts'
+import * as securityApi from './security-api.uts'
+import * as couponsApi from './coupons-api.uts'
+import * as membershipApi from './membership-api.uts'
+import * as chatCache from './chat-cache.uts'
 import { logout as clearSessionState, sessionState, setInitialRoleState } from '../state/session-state.uts'
 
 /**
@@ -116,6 +230,39 @@ export function sendSmsCode(phone: string): Promise<ActionOutcome> {
 
 export function loginWithPhone(phone: string, code: string): Promise<ActionOutcome> {
   return authApi.loginWithPhone(phone, code)
+}
+
+export function syncProviderLocationAfterLogin(): Promise<ActionOutcome> {
+  if (sessionState.primaryRole.toLowerCase() != 'provider') {
+    return new Promise<ActionOutcome>((resolve) => {
+      resolve({
+        ok: true,
+        code: 'PROVIDER_LOCATION_NOT_REQUIRED',
+        message: '普通用户无需更新服务者位置'
+      })
+    })
+  }
+  return new Promise<ActionOutcome>((resolve) => {
+    uni.getLocation({
+      type: 'gcj02',
+      success: (result) => {
+        providerLocationApi.updateProviderLocation(result.latitude, result.longitude, result.accuracy != null ? result.accuracy : 0).then((locationResult) => {
+          resolve({
+            ok: locationResult.ok,
+            code: locationResult.code,
+            message: locationResult.message
+          })
+        })
+      },
+      fail: () => {
+        resolve({
+          ok: false,
+          code: 'PROVIDER_LOCATION_UNAVAILABLE',
+          message: '无法获取服务者当前位置'
+        })
+      }
+    })
+  })
 }
 
 export function refreshLogin(): Promise<ActionOutcome> {
@@ -137,12 +284,285 @@ export function logoutFromApi(): Promise<ActionOutcome> {
   return authApi.logout()
 }
 
-export function requestWechatLogin(): ActionOutcome {
-  return mockAuth.requestWechatLogin()
+export function requestWechatLogin(): Promise<ActionOutcome> {
+  return authApi.requestWechatLogin()
 }
 
-export function requestAppleLogin(): ActionOutcome {
-  return mockAuth.requestAppleLogin()
+export function bindPhoneNumber(phone: string, code: string): Promise<ActionOutcome> {
+  return authApi.bindPhoneNumber(phone, code)
+}
+
+// ============ 账号安全（登录密码/换绑手机号，真实 API + 测试账号 Mock） ============
+
+function emptySecurityMock(): AccountSecurityData {
+  return {
+    phoneMasked: '138****8000',
+    hasPassword: false,
+    authMethods: ['PHONE'],
+    canChangePhone: true,
+    canResetPassword: true,
+    activeSessionCount: 1
+  }
+}
+
+export function getAccountSecurityData(): Promise<AccountSecurityResult> {
+  return new Promise<AccountSecurityResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'SECURITY_INFO_LOADED', message: '安全信息已加载', security: emptySecurityMock() })
+      return
+    }
+    securityApi.getAccountSecurity().then((result: AccountSecurityResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function sendPasswordSmsCodeData(): Promise<SecuritySmsResult> {
+  return new Promise<SecuritySmsResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'SECURITY_SMS_SENT', message: '验证码已发送', phoneMasked: '138****8000', expiresIn: 300, requestId: 'mock' })
+      return
+    }
+    securityApi.sendPasswordSmsCode().then((result: SecuritySmsResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function changePasswordData(currentPassword: string, newPassword: string, code: string): Promise<PasswordChangeResult> {
+  return new Promise<PasswordChangeResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'PASSWORD_CHANGED', message: '密码设置成功', passwordSet: currentPassword.length == 0, passwordChanged: currentPassword.length > 0, tokensRevokedCount: 1, currentSessionPreserved: true })
+      return
+    }
+    securityApi.changePassword(currentPassword, newPassword, code).then((result: PasswordChangeResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function sendForgotPasswordSmsData(phone: string): Promise<SecuritySmsResult> {
+  return new Promise<SecuritySmsResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'SECURITY_SMS_SENT', message: '验证码已发送', phoneMasked: phone.length >= 11 ? phone.substring(0, 3) + '****' + phone.substring(7) : phone, expiresIn: 300, requestId: 'mock' })
+      return
+    }
+    securityApi.sendForgotPasswordSms(phone).then((result: SecuritySmsResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function resetPasswordData(phone: string, code: string, newPassword: string): Promise<PasswordResetResult> {
+  return new Promise<PasswordResetResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'PASSWORD_RESET_DONE', message: '密码已重置，请重新登录', passwordReset: true, phoneMasked: '138****8000', tokensRevokedCount: 2 })
+      return
+    }
+    securityApi.resetPassword(phone, code, newPassword).then((result: PasswordResetResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function requestPhoneChangeData(newPhone: string, currentPassword: string): Promise<PhoneChangeStartResult> {
+  return new Promise<PhoneChangeStartResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'PHONE_CHANGE_STARTED', message: '验证码已发送', requestNo: 'mock-request-' + Date.now().toString(), oldPhoneMasked: '138****8000', newPhoneMasked: newPhone.length >= 11 ? newPhone.substring(0, 3) + '****' + newPhone.substring(7) : newPhone, verificationMode: currentPassword.length > 0 ? 'PASSWORD_NEW_SMS' : 'DUAL_SMS', status: 'PENDING_CONFIRM', expiresIn: 300 })
+      return
+    }
+    securityApi.requestPhoneChange(newPhone, currentPassword).then((result: PhoneChangeStartResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function confirmPhoneChangeData(requestNo: string, oldCode: string, newCode: string): Promise<PhoneChangeConfirmResult> {
+  return new Promise<PhoneChangeConfirmResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'PHONE_CHANGED', message: '手机号更换成功', requestNo: requestNo, oldPhoneMasked: '138****8000', newPhoneMasked: '139****0000', verificationMode: oldCode.length > 0 ? 'DUAL_SMS' : 'PASSWORD_NEW_SMS', status: 'COMPLETED', alreadyChanged: false, tokensRevokedCount: 1, currentSessionPreserved: true })
+      return
+    }
+    securityApi.confirmPhoneChange(requestNo, oldCode, newCode).then((result: PhoneChangeConfirmResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 密码强度规则（8-64 位、含字母和数字、禁常见弱密码）；返回错误文案，空串表示通过
+export function passwordStrengthError(password: string): string {
+  return securityApi.passwordStrengthError(password)
+}
+
+// ============ 优惠券（真实 API + 测试账号 Mock） ============
+
+function mockCoupon(index: number): CouponData {
+  return {
+    couponNo: 'mock-coupon-' + index.toString(),
+    templateNo: 'mock-template-' + index.toString(),
+    code: 'MOCK' + index.toString(),
+    name: index == 1 ? '新人见面礼' : '平台优惠券',
+    status: index == 3 ? 'EXPIRED' : (index == 2 ? 'USED' : 'AVAILABLE'),
+    statusText: index == 3 ? '已过期' : (index == 2 ? '已使用' : '可使用'),
+    currency: 'CNY',
+    discountAmountMinor: 1000,
+    minSpendAmountMinor: 10000,
+    scopeType: 'ALL',
+    scopeTypeText: '全场通用',
+    scopeValue: '',
+    validFrom: '2026-01-01 00:00:00',
+    validTo: '2026-12-31 23:59:59',
+    sourceType: 'SYSTEM',
+    sourceTypeText: '平台发放',
+    issuedAt: '2026-01-01 00:00:00',
+    usedAt: '',
+    version: 1
+  }
+}
+
+export function getCouponsData(status: string, page: number, pageSize: number): Promise<CouponListResult> {
+  return new Promise<CouponListResult>((resolve) => {
+    if (isMockChatSession()) {
+      const items: CouponData[] = []
+      for (let i = 1; i <= 3; i++) {
+        const coupon = mockCoupon(i)
+        if (status == 'ALL' || coupon.status == status) {
+          items.push(coupon)
+        }
+      }
+      resolve({ ok: true, code: 'COUPON_LIST_LOADED', message: '优惠券已加载', items: items, total: items.length, page: page, pageSize: pageSize, status: status })
+      return
+    }
+    couponsApi.getMyCoupons(status, page, pageSize).then((result: CouponListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function claimCouponData(templateNo: string): Promise<CouponClaimResult> {
+  return new Promise<CouponClaimResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'COUPON_CLAIMED', message: '领取成功', coupon: mockCoupon(1), created: true, reused: false })
+      return
+    }
+    couponsApi.claimCoupon(templateNo).then((result: CouponClaimResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// ============ 会员中心（真实 API + 测试账号 Mock） ============
+
+export function getMembershipSummaryData(): Promise<MembershipSummaryResult> {
+  return new Promise<MembershipSummaryResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({
+        ok: true,
+        code: 'MEMBERSHIP_SUMMARY_LOADED',
+        message: '会员状态已加载',
+        summary: {
+          isMember: true,
+          planCode: 'QUARTER',
+          planName: '季度会员',
+          period: { periodNo: 'mock-period', purchaseNo: 'mock-purchase', status: 'ACTIVE', statusText: '生效中', startsAt: '2026-01-01 00:00:00', endsAt: '2026-12-31 23:59:59' },
+          benefits: [
+            { grantNo: 'mock-grant-1', code: 'COUPON_MONTHLY', status: 'GRANTED', statusText: '已发放' },
+            { grantNo: 'mock-grant-2', code: 'PRIORITY_SUPPORT', status: 'ACTIVE', statusText: '生效中' }
+          ]
+        }
+      })
+      return
+    }
+    membershipApi.getMembershipSummary().then((result: MembershipSummaryResult) => {
+      resolve(result)
+    })
+  })
+}
+
+function mockPlan(index: number): MembershipPlanData {
+  return {
+    planNo: 'mock-plan-' + index.toString(),
+    code: index == 1 ? 'MONTH' : (index == 2 ? 'QUARTER' : 'YEAR'),
+    name: index == 1 ? '月度会员' : (index == 2 ? '季度会员' : '年度会员'),
+    description: '会员权益随套餐发放',
+    durationDays: index == 1 ? 30 : (index == 2 ? 90 : 365),
+    currency: 'CNY',
+    priceAmountMinor: index == 1 ? 1900 : (index == 2 ? 4900 : 15800),
+    status: 'ACTIVE',
+    statusText: '在售',
+    sortOrder: index
+  }
+}
+
+export function listMembershipPlansData(): Promise<MembershipPlanListResult> {
+  return new Promise<MembershipPlanListResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'MEMBERSHIP_PLANS_LOADED', message: '套餐已加载', items: [mockPlan(1), mockPlan(2), mockPlan(3)] })
+      return
+    }
+    membershipApi.listMembershipPlans().then((result: MembershipPlanListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function createMembershipPurchaseData(planCode: string, paymentMethod: string): Promise<MembershipPurchaseResult> {
+  return new Promise<MembershipPurchaseResult>((resolve) => {
+    const idempotencyKey = 'faceto-membership-' + planCode + '-' + paymentMethod + '-' + Date.now().toString()
+    if (isMockChatSession()) {
+      resolve({
+        ok: true,
+        code: 'MEMBERSHIP_PURCHASE_CREATED',
+        message: '购买请求已创建',
+        purchase: { purchaseNo: 'mock-purchase-' + Date.now().toString(), status: 'PAID', statusText: '已支付', planCode: planCode, planName: '会员套餐', currency: 'CNY', amountMinor: 4900, paidAt: '' },
+        payment: { paymentNo: 'mock-payment', paymentMethod: paymentMethod, paymentMethodText: paymentMethod, currency: 'CNY', amountMinor: 4900, status: 'PAID', statusText: '已支付', clientPayload: null },
+        paymentAction: paymentMethod == 'BALANCE' ? 'NONE' : 'NATIVE_PAY',
+        created: true,
+        reused: false
+      })
+      return
+    }
+    membershipApi.createMembershipPurchase(planCode, paymentMethod, idempotencyKey).then((result: MembershipPurchaseResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function listMembershipPurchasesData(page: number, pageSize: number): Promise<MembershipPurchaseListResult> {
+  return new Promise<MembershipPurchaseListResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'MEMBERSHIP_PURCHASES_LOADED', message: '购买记录已加载', items: [], total: 0 })
+      return
+    }
+    membershipApi.listMembershipPurchases(page, pageSize).then((result: MembershipPurchaseListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 账号密码登录（生产路径待后端上线；测试账号继续走本地 Mock 流程）
+export function loginWithPasswordData(phone: string, password: string): Promise<ActionOutcome> {
+  return new Promise<ActionOutcome>((resolve) => {
+    if (phone.startsWith('test-') || phone.startsWith('mock-')) {
+      resolve(mockAuth.loginWithTestAccount('normal'))
+      return
+    }
+    authApi.loginWithPassword(phone, password).then((result: ActionOutcome) => {
+      resolve(result)
+    })
+  })
+}
+
+export function requestAppleLogin(): Promise<ActionOutcome> {
+  return new Promise<ActionOutcome>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockAuth.requestAppleLogin())
+      return
+    }
+    authApi.requestAppleLogin().then((result: ActionOutcome) => {
+      resolve(result)
+    })
+  })
 }
 
 export function loginWithTestAccount(kind: string): ActionOutcome {
@@ -216,17 +636,38 @@ export function getHomeFeedPage(
   cursor: string,
   limit: number,
   sort: string,
-  categoryOptions: ProviderOptionItem[]
+  categoryOptions: ProviderOptionItem[],
+  latitude: number = 0,
+  longitude: number = 0
 ): Promise<HomeFeedPageResult> {
-  return homeApi.getHomeFeedPage(categoryCode, cityCode, cursor, limit, sort, categoryOptions)
+  return homeApi.getHomeFeedPage(categoryCode, cityCode, cursor, limit, sort, categoryOptions, latitude, longitude)
 }
 
-export function getMomentsFeed(tab: string): Array<MomentsPost> {
-  return mockContent.getMomentsFeed(tab)
+// 公开动态页使用真实接口，游客可浏览；关注 Tab 的私有内容仍由登录态控制。
+export function getMomentCategories(): Promise<MomentCategoryListResult> {
+  return momentsApi.getMomentCategories()
+}
+
+export function getPublicMomentsPage(
+  tab: string,
+  cursor: string,
+  limit: number,
+  categoryCode: string,
+  cityCode: string,
+  keyword: string
+): Promise<PublicMomentPageResult> {
+  return momentsApi.getPublicMomentsPage(tab, cursor, limit, categoryCode, cityCode, keyword)
 }
 
 export function getNewsFeed(tab: string): Array<NewsArticle> {
   return mockContent.getNewsFeed(tab)
+}
+export function getNewsFeedData(categoryCode: string, page: number = 1, pageSize: number = 50): Promise<NewsArticleListResult> {
+  return newsApi.getPublicNews(categoryCode, page, pageSize)
+}
+
+export function getNewsCategoriesData(): Promise<NewsCategoryListResult> {
+  return newsApi.getNewsCategories()
 }
 
 export function getMessageThreads(tab: string): Array<MessageThread> {
@@ -235,6 +676,10 @@ export function getMessageThreads(tab: string): Array<MessageThread> {
 
 export function getProfileSummary(): ProfileSummary | null {
   return mockProfile.getProfileSummary()
+}
+
+export function getProfileSummaryData(): Promise<ProfileSummaryResult> {
+  return profileApi.getProfileSummaryData()
 }
 
 // 个人资料和资料选项走真实 API，页面不再使用本地 Mock 资料覆盖接口结果。
@@ -283,6 +728,10 @@ export function getProviderServiceData(id: string): Promise<ProviderServiceResul
   return providerBusinessApi.getProviderService(id)
 }
 
+export function getPublicServiceData(id: string): Promise<ProviderServiceResult> {
+  return providerBusinessApi.getPublicServiceData(id)
+}
+
 export function createOrUpdateProviderService(draft: ProviderServiceDraftInput): Promise<ProviderServiceResult> {
   return providerBusinessApi.createOrUpdateProviderService(draft)
 }
@@ -307,20 +756,130 @@ export function getSearchResults(query: string, tab: string): Array<SearchResult
   return mockSearch.getSearchResults(query, tab)
 }
 
-export function getProviderDetail(providerId: string): ProviderDetail {
-  return mockDetail.getProviderDetail(providerId)
+// 首页点击进入的公开服务者资料页；公开数据走真实 API。
+export function getProviderDetail(providerId: string): Promise<ProviderPublicDetailResult> {
+  return providerPublicApi.getProviderPublicDetail(providerId)
+}
+
+export function getProviderPublicReviews(providerId: string): Promise<ProviderReviewListResult> {
+  return providerPublicApi.getProviderPublicReviews(providerId)
+}
+
+export function getProviderAvailability(
+  providerId: string,
+  date: string = '',
+  dateFrom: string = '',
+  dateTo: string = '',
+  serviceId: string = ''
+): Promise<ProviderAvailabilityListResult> {
+  return providerPublicApi.getProviderAvailability(providerId, date, dateFrom, dateTo, serviceId)
+}
+
+export function createBookingOrder(
+  serviceId: string,
+  slotId: string,
+  note: string,
+  expectedServiceVersion: number,
+  expectedSlotVersion: number,
+  locationSelectionToken: string,
+  couponNo: string = ''
+): Promise<BookingOrderResult> {
+  return ordersApi.createBookingOrder(serviceId, slotId, note, expectedServiceVersion, expectedSlotVersion, locationSelectionToken, couponNo)
+}
+
+export function quoteBookingOrder(serviceId: string, slotId: string, couponNo: string = ''): Promise<OrderQuoteResult> {
+  return ordersApi.quoteBookingOrder(serviceId, slotId, couponNo)
+}
+
+export function payBookingOrder(orderNo: string, expectedVersion: number, paymentMethod: string = 'BALANCE'): Promise<BookingOrderResult> {
+  return ordersApi.payBookingOrder(orderNo, expectedVersion, paymentMethod)
+}
+
+export function cancelBookingOrder(orderNo: string, expectedVersion: number, reason: string): Promise<BookingOrderResult> {
+  return ordersApi.cancelBookingOrder(orderNo, expectedVersion, reason)
+}
+
+export function getOrderListData(): Promise<OrderListLoadResult> {
+  return ordersApi.getOrderListItems('USER')
+}
+
+export function getOrderSummaryData(role: string = 'USER'): Promise<OrderSummaryResult> {
+  return ordersApi.getOrderSummary(role)
+}
+
+export function getOrderDetailData(orderNo: string): Promise<OrderDetailLoadResult> {
+  return ordersApi.getOrderDetailData(orderNo)
+}
+
+export function getProviderOrderItemsData(status: string = ''): Promise<ProviderOrderListResult> {
+  return ordersApi.getProviderOrderListItems(status)
+}
+
+export function getProviderOrderDetailData(orderNo: string): Promise<ProviderOrderDetailLoadResult> {
+  return ordersApi.getProviderOrderDetailData(orderNo)
+}
+
+export function performProviderOrderAction(orderNo: string, action: string, expectedVersion: number, reason: string = ''): Promise<ProviderOrderActionResult> {
+  return ordersApi.performOrderAction(orderNo, action, expectedVersion, reason)
+}
+
+export function performUserOrderAction(orderNo: string, action: string, expectedVersion: number, reason: string = ''): Promise<ProviderOrderActionResult> {
+  return ordersApi.performOrderAction(orderNo, action, expectedVersion, reason)
+}
+
+export function rejectProviderOrderData(orderNo: string, expectedVersion: number, reason: string): Promise<ProviderOrderActionResult> {
+  return ordersApi.rejectProviderOrder(orderNo, expectedVersion, reason)
+}
+
+export function getWalletData(): Promise<WalletLoadResult> {
+  return walletApi.getWalletSummary()
+}
+
+export function getWalletTransactionData(): Promise<WalletTransactionListResult> {
+  return walletApi.getWalletTransactions()
+}
+
+export function setUserFollowing(userId: string, following: boolean): Promise<FollowActionResult> {
+  return socialApi.setUserFollowing(userId, following)
+}
+
+export function setFavoriteTarget(targetType: string, targetId: string, favorited: boolean): Promise<FavoriteActionResult> {
+  return socialApi.setFavoriteTarget(targetType, targetId, favorited)
+}
+
+export function setMomentLiked(momentId: string, liked: boolean): Promise<MomentLikeResult> {
+  return socialApi.setMomentLiked(momentId, liked)
+}
+
+export function getMomentComments(momentId: string): Promise<MomentCommentListResult> {
+  return socialApi.getMomentComments(momentId)
+}
+
+export function addMomentComment(momentId: string, content: string): Promise<MomentCommentActionResult> {
+  return socialApi.addMomentComment(momentId, content)
+}
+
+export function deleteMomentComment(commentId: string): Promise<ActionOutcome> {
+  return socialApi.deleteMomentComment(commentId)
 }
 
 export function getServiceDetail(serviceId: string): ServiceDetail {
   return mockDetail.getServiceDetail(serviceId)
 }
 
-export function getMomentDetail(momentId: string): MomentDetail {
-  return mockDetail.getMomentDetail(momentId)
+export function getPublicMomentDetail(momentId: string): Promise<PublicMomentDetailResult> {
+  return momentsApi.getPublicMomentDetail(momentId)
 }
 
-export function getMomentFeed(): Array<MomentDetail> {
-  return mockDetail.getMomentFeed()
+export function getPublicMomentNeighbors(
+  momentId: string,
+  tab: string,
+  categoryCode: string,
+  cityCode: string,
+  keyword: string,
+  sort: string
+): Promise<PublicMomentNeighborsResult> {
+  return momentsApi.getPublicMomentNeighbors(momentId, tab, categoryCode, cityCode, keyword, sort)
 }
 
 export function getOrderDraft(serviceId: string): OrderDraft {
@@ -339,16 +898,31 @@ export function getOrderDetail(orderId: string): OrderDetail {
   return mockOrder.getOrderDetail(orderId)
 }
 
-export function getFavoriteItems(category: string): Array<FavoriteItem> {
-  return mockFavorites.getFavoriteItems(category)
+export function getFavoriteItems(category: string): Promise<FavoriteItem[]> {
+  if (sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')) {
+    return new Promise<FavoriteItem[]>((resolve) => {
+      resolve(mockFavorites.getFavoriteItems(category))
+    })
+  }
+  return socialApi.getFavoriteItems(category)
 }
 
-export function getFollowingProviders(): Array<FollowingProvider> {
-  return mockFollowing.getFollowingProviders()
+export function getFollowingProviders(): Promise<FollowingProvider[]> {
+  if (sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')) {
+    return new Promise<FollowingProvider[]>((resolve) => {
+      resolve(mockFollowing.getFollowingProviders())
+    })
+  }
+  return socialApi.getFollowingProviders()
 }
 
-export function getFollowingMoments(): Array<FollowingMoment> {
-  return mockFollowing.getFollowingMoments()
+export function getFollowingMoments(): Promise<FollowingMoment[]> {
+  if (sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')) {
+    return new Promise<FollowingMoment[]>((resolve) => {
+      resolve(mockFollowing.getFollowingMoments())
+    })
+  }
+  return socialApi.getFollowingMoments()
 }
 
 export function getMyMomentItems(empty: boolean): Array<MyMomentItem> {
@@ -371,20 +945,538 @@ export function getMembershipSummary(): MembershipSummary {
   return mockMembership.getMembershipSummary()
 }
 
-export function submitIdVerification(realName: string, idNumber: string): ActionOutcome {
-  return mockVerification.submitIdVerification(realName, idNumber)
+// ============ 聊天缓存（秒开 / 弱网可看） ============
+
+export function getChatCachedMessages(conversationId: string): ChatMessageItem[] {
+  return chatCache.loadCachedMessages(conversationId)
+}
+
+export function saveChatCachedMessages(conversationId: string, items: ChatMessageItem[]) {
+  chatCache.saveCachedMessages(conversationId, items)
+}
+
+export function getChatCachedConversations(): ChatConversation[] {
+  return chatCache.loadCachedConversations()
+}
+
+export function saveChatCachedConversations(items: ChatConversation[]) {
+  chatCache.saveCachedConversations(items)
+}
+
+// ============ 账号注销 ============
+
+export function checkDeletionEligibilityData(): Promise<DeletionCheckResult> {
+  return new Promise<DeletionCheckResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({
+        ok: true,
+        code: 'DELETION_CHECK_LOADED',
+        message: '条件检查完成',
+        canDelete: false,
+        items: [
+          { key: 'orders', title: '订单与售后', description: '有 1 笔进行中的订单', passed: false, action: '去处理', actionRoute: '/pages/order/list' },
+          { key: 'wallet', title: '钱包与资金', description: '余额 ¥28.00，需先完成提现', passed: false, action: '去提现', actionRoute: '/pages/wallet/wallet' },
+          { key: 'services', title: '服务与发布', description: '没有上架中的服务', passed: true, action: '已通过', actionRoute: '' },
+          { key: 'security', title: '账号安全', description: '没有处理中申诉或安全限制', passed: true, action: '已通过', actionRoute: '' }
+        ]
+      })
+      return
+    }
+    accountApi.checkDeletionEligibility().then((result: DeletionCheckResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function sendDeletionSmsCodeData(): Promise<DeletionSmsResult> {
+  return new Promise<DeletionSmsResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'DELETION_SMS_SENT', message: '验证码已发送', phoneMasked: '138****8000' })
+      return
+    }
+    accountApi.sendDeletionSmsCode().then((result: DeletionSmsResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function confirmAccountDeletionData(code: string): Promise<DeletionConfirmResult> {
+  return new Promise<DeletionConfirmResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'DELETION_COMPLETED', message: '账号已注销', phoneMasked: '138****8000' })
+      return
+    }
+    accountApi.confirmAccountDeletion(code).then((result: DeletionConfirmResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 强制注销（跳过注销条件；二次确认后调用）
+export function forceConfirmAccountDeletionData(): Promise<DeletionConfirmResult> {
+  return new Promise<DeletionConfirmResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'FORCE_DELETION_COMPLETED', message: '账号已注销', phoneMasked: '138****8000' })
+      return
+    }
+    accountApi.forceConfirmAccountDeletion().then((result: DeletionConfirmResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 公司简介（含营业执照，二者合并展示）
+export function getCompanyProfileData(): Promise<CompanyProfileResult> {
+  return new Promise<CompanyProfileResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({
+        ok: true,
+        code: 'COMPANY_PROFILE_LOADED',
+        message: '公司简介已加载',
+        profile: {
+          companyName: '见面聊（泸州）科技有限公司',
+          introduction: '见面聊（FaceTo）是真实、安心、友好的同城陪伴服务平台，致力于用清晰的服务规则和可信的认证体系，让同城玩伴放心地认识、沟通和见面。',
+          licenseImageUrl: ''
+        }
+      })
+      return
+    }
+    companyApi.getCompanyProfile().then((result: CompanyProfileResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// ============ 客服帮助（FAQ / 工单） ============
+
+export function getSupportFaqData(): Promise<SupportFaq[]> {
+  return supportApi.getSupportFaqList()
+}
+
+export function getMySupportTicketsData(): Promise<SupportTicketListResult> {
+  return new Promise<SupportTicketListResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: true, code: 'SUPPORT_TICKETS_LOADED', message: '工单已加载', items: [], total: 0 })
+      return
+    }
+    supportApi.getMySupportTickets().then((result: SupportTicketListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function createSupportTicketData(category: string, subject: string, description: string, priority: string, relatedOrderNo: string): Promise<SupportTicketResult> {
+  return new Promise<SupportTicketResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve({ ok: false, code: 'SUPPORT_TICKET_MOCK', message: '测试账号暂不支持提交工单', ticket: null })
+      return
+    }
+    supportApi.createSupportTicket(category, subject, description, priority, relatedOrderNo).then((result: SupportTicketResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function getSupportTicketDetailData(ticketNo: string): Promise<SupportTicketResult> {
+  return supportApi.getSupportTicketDetail(ticketNo)
+}
+
+export function getSupportTicketMessagesData(ticketNo: string): Promise<SupportMessageListResult> {
+  return supportApi.getSupportTicketMessages(ticketNo)
+}
+
+export function sendSupportTicketMessageData(ticketNo: string, content: string, clientMessageId: string): Promise<SupportMessageSendResult> {
+  return supportApi.sendSupportTicketMessage(ticketNo, content, clientMessageId)
+}
+
+// 服务者工作台 / 数据看板
+export function getProviderDashboardData(range: string): Promise<ProviderDashboardResult> {
+  return new Promise<ProviderDashboardResult>((resolve) => {
+    if (isMockChatSession()) {
+      const summary = mockProviderDashboard.getProviderDashboard()
+      const analytics = mockProviderAnalytics.getProviderAnalytics()
+      let newOrderCount = 0
+      let pendingConfirmCount = 0
+      let pendingReviewCount = 0
+      if (summary.tasks.length > 0) {
+        newOrderCount = summary.tasks[0].count
+      }
+      if (summary.tasks.length > 1) {
+        pendingConfirmCount = summary.tasks[1].count
+      }
+      if (summary.tasks.length > 2) {
+        pendingReviewCount = summary.tasks[2].count
+      }
+      resolve({
+        ok: true,
+        code: 'PROVIDER_DASHBOARD_LOADED',
+        message: '数据看板已加载',
+        dashboard: {
+          todayIncome: summary.todayIncome,
+          todayOrders: summary.todayOrders,
+          newOrderCount: newOrderCount,
+          pendingConfirmCount: pendingConfirmCount,
+          pendingReviewCount: pendingReviewCount,
+          overviewViewCount: 0,
+          overviewVisitorCount: 0,
+          overviewCreatedOrders: 0,
+          overviewCompletedOrders: 0,
+          overviewConversionText: '--',
+          overviewIncomeDisplay: summary.todayIncome,
+          trackingAvailable: false,
+          suggestions: ['周末订单转化率较高，可适当增加周末可约时段。'],
+          overviewMetrics: analytics.metrics,
+          trend: analytics.trend,
+          funnel: analytics.funnel
+        }
+      })
+      return
+    }
+    providerDashboardApi.getProviderDashboardData(range).then((result: ProviderDashboardResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 实名认证状态查询
+export function getIdentityVerificationData(): Promise<IdentityVerificationResult> {
+  return identityApi.getIdentityVerification()
+}
+
+// 提交实名认证：测试账号走 Mock，真实账号走真实接口（内部自动取 expected_version）
+export function submitIdVerification(realName: string, idNumber: string, idCardFrontPath: string = '', idCardBackPath: string = ''): Promise<ActionOutcome> {
+  return new Promise<ActionOutcome>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockVerification.submitIdVerification(realName, idNumber, idCardFrontPath, idCardBackPath))
+      return
+    }
+    identityApi.submitIdentityVerification(realName, idNumber, idCardFrontPath, idCardBackPath).then((result: IdentityVerificationResult) => {
+      resolve({
+        ok: result.ok,
+        code: result.code,
+        message: result.message
+      })
+    })
+  })
 }
 
 export function getChatMessages(): Array<ChatMessage> {
   return mockChat.getChatMessages()
 }
 
+// ============ 聊天消息模块（真实 API + 测试账号 Mock） ============
+
+function isMockChatSession(): boolean {
+  return sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')
+}
+
+export function getChatConversationList(cursor: string, limit: number): Promise<ChatConversationListResult> {
+  return new Promise<ChatConversationListResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockChat.getMockChatConversations())
+      return
+    }
+    chatApi.getChatConversations(cursor, limit).then((result: ChatConversationListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function getChatConversationByOrder(orderNo: string): Promise<ChatConversationResult> {
+  return new Promise<ChatConversationResult>((resolve) => {
+    if (isMockChatSession()) {
+      const list = mockChat.getMockChatConversations()
+      resolve({
+        ok: true,
+        code: 'CHAT_CONVERSATION_LOADED',
+        message: '会话已加载',
+        conversation: list.items.length > 0 ? list.items[0] : null
+      })
+      return
+    }
+    chatApi.getChatConversationByOrder(orderNo).then((result: ChatConversationResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function getChatMessageHistory(
+  conversationId: string,
+  beforeSequence: number,
+  afterSequence: number,
+  limit: number
+): Promise<ChatMessageListResult> {
+  return new Promise<ChatMessageListResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockChat.getMockChatMessagesPage(conversationId))
+      return
+    }
+    chatApi.getChatMessagesPage(conversationId, beforeSequence, afterSequence, limit).then((result: ChatMessageListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function sendChatTextMessage(conversationId: string, content: string): Promise<ChatSendResult> {
+  return new Promise<ChatSendResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockChat.sendMockChatMessage(conversationId, 'TEXT', content, ''))
+      return
+    }
+    chatApi.sendChatTextMessage(conversationId, content).then((result: ChatSendResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function sendChatImageMessage(conversationId: string, filePath: string): Promise<ChatSendResult> {
+  return new Promise<ChatSendResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockChat.sendMockChatMessage(conversationId, 'IMAGE', '', filePath))
+      return
+    }
+    chatApi.sendChatImageMessage(conversationId, filePath).then((result: ChatSendResult) => {
+      resolve(result)
+    })
+  })
+}
+
+export function markChatMessagesRead(conversationId: string, sequence: number): Promise<ChatReadResult> {
+  return new Promise<ChatReadResult>((resolve) => {
+    if (isMockChatSession()) {
+      resolve(mockChat.markMockChatRead())
+      return
+    }
+    chatApi.markChatConversationRead(conversationId, sequence).then((result: ChatReadResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 聊天 WebSocket：统一走 chat-socket 封装模块，页面不直接操作 Socket
+export function connectChatSocket() {
+  if (isMockChatSession()) {
+    return
+  }
+  chatSocket.connectChatSocket()
+}
+
+export function disconnectChatSocket() {
+  if (isMockChatSession()) {
+    return
+  }
+  chatSocket.disconnectChatSocket()
+}
+
+export function addChatSocketListener(listener: (event: ChatSocketEvent) => void) {
+  if (isMockChatSession()) {
+    return
+  }
+  chatSocket.addChatSocketListener(listener)
+}
+
+export function removeChatSocketListener(listener: (event: ChatSocketEvent) => void) {
+  if (isMockChatSession()) {
+    return
+  }
+  chatSocket.removeChatSocketListener(listener)
+}
+
+// 订阅会话广播（WebSocket 必须先 subscribe 才能收到 message.created）
+export function subscribeChatConversation(conversationId: string) {
+  if (isMockChatSession()) {
+    return
+  }
+  chatSocket.subscribeChatConversation(conversationId)
+}
+
+// 分享海报数据
+export function getSharePosterData(): Promise<SharePosterResult> {
+  return shareApi.getSharePosterData()
+}
+
+// 分享赚钱 / 邀请奖励
+export function getReferralOverviewData(): Promise<ReferralOverviewResult> {
+  return referralApi.getReferralOverview()
+}
+
+export function getReferralRewardsData(page: number, pageSize: number): Promise<ReferralRewardsResult> {
+  return referralApi.getReferralRewards(page, pageSize)
+}
+
+export function createReferralShareLinkData(channel: string): Promise<ReferralShareLinkResult> {
+  return referralApi.createReferralShareLink(channel)
+}
+
+// 邀请归因：从 App 启动参数捕获归因并记录匿名访问（注册登录时自动携带）
+export function captureReferralLaunchOptions(options: any) {
+  referralContext.captureReferralLaunchOptions(options)
+  const pending = referralContext.getPendingReferralContext()
+  if (pending != null) {
+    referralApi.recordReferralVisit(pending)
+  }
+}
+
+// ============ 页面缓存（缓存优先渲染） ============
+
+export function getHomeCacheData(): HomeCacheData | null {
+  return homeApi.loadHomeCache()
+}
+
+export function saveHomeCacheData(labels: string[], items: HomeFeedItem[]) {
+  homeApi.saveHomeCache(labels, items)
+}
+
+export function getProfileCacheData(): ProfileSummary | null {
+  return profileApi.loadProfileCache()
+}
+
+export function saveProfileCacheData(summary: ProfileSummary) {
+  profileApi.saveProfileCache(summary)
+}
+
+// ============ 搜索模块（真实 API + 测试账号 Mock） ============
+
+export function getSearchResultItemsData(query: string, tab: string, cursor: string): Promise<SearchListResult> {
+  return new Promise<SearchListResult>((resolve) => {
+    if (isMockChatSession()) {
+      const items = mockSearch.getSearchResults(query, tab)
+      resolve({ ok: true, code: 'SEARCH_LOADED', message: '搜索完成', items: items, nextCursor: '', hasMore: false, total: items.length })
+      return
+    }
+    searchApi.searchResultItems(query, tab, cursor, 20).then((result: SearchListResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// 热搜词只走真实接口，无数据时由页面隐藏整块展示
+export function getTrendingSearchKeywordsData(): Promise<TrendingKeywordResult> {
+  return searchApi.getTrendingKeywords(10)
+}
+
+// 获取当前用户与服务者的共享会话（私聊/聊一聊入口）
+export function getProviderChatConversation(providerPublicId: string): Promise<ChatConversationResult> {
+  return new Promise<ChatConversationResult>((resolve) => {
+    if (isMockChatSession()) {
+      const list = mockChat.getMockChatConversations()
+      resolve({
+        ok: true,
+        code: 'CHAT_PROVIDER_CONVERSATION_LOADED',
+        message: '会话已就绪',
+        conversation: list.items.length > 0 ? list.items[0] : null
+      })
+      return
+    }
+    chatApi.getProviderChatConversation(providerPublicId).then((result: ChatConversationResult) => {
+      resolve(result)
+    })
+  })
+}
+
+// ============ 消息提醒（角标 / 提示音 / 全局横幅） ============
+
+export function initMessageNotifier() {
+  messageNotifier.initMessageNotifier()
+}
+
+export function updateMessageBadge() {
+  messageNotifier.updateMessageBadge()
+}
+
+export function setAppForeground(foreground: boolean) {
+  messageNotifier.setAppForeground(foreground)
+}
+
+export function setActiveChatConversation(conversationId: string) {
+  messageNotifier.setActiveChatConversation(conversationId)
+}
+
+export function clearActiveChatConversation() {
+  messageNotifier.clearActiveChatConversation()
+}
+
+export function rememberChatConversation(conversation: ChatConversation) {
+  messageNotifier.rememberChatConversation(conversation)
+}
+
 export function getNewsDetail(id: string): NewsDetail {
   return mockNewsDetail.getNewsDetail(id)
+}
+export function getNewsDetailData(id: string): Promise<NewsDetailResult> {
+  return newsApi.getPublicNewsDetail(id)
 }
 
 export function submitReview(rating: number, tags: string[], content: string, anonymous: boolean): ActionOutcome {
   return mockReview.submitReview(rating, tags, content, anonymous)
+}
+
+export function getReviewTagItemsData(): Promise<ReviewTagListResult> {
+  return reviewApi.getReviewTags()
+}
+
+export function getOrderReviewData(orderNo: string): Promise<OrderReviewLoadResult> {
+  return reviewApi.getOrderReview(orderNo)
+}
+
+export function submitOrderReview(orderNo: string, rating: number, tagCodes: string[], content: string, isAnonymous: boolean): Promise<OrderReviewActionResult> {
+  return reviewApi.submitOrderReview(orderNo, rating, tagCodes, content, isAnonymous)
+}
+
+export function getMyReviewItemsData(status: string = 'ALL'): Promise<MyReviewListResult> {
+  return reviewApi.getMyReviewItems(status)
+}
+
+export function getProviderReviewItemsData(): Promise<ProviderReviewManagementListResult> {
+  return reviewApi.getProviderReviewItems()
+}
+
+export function replyProviderReviewData(reviewId: string, content: string): Promise<ProviderReviewManagementListResult> {
+  return reviewApi.replyProviderReview(reviewId, content)
+}
+
+export function searchLocationItemsData(keyword: string, quickKeywordCode: string, latitude: number, longitude: number, radiusM: number = 2000): Promise<LocationSearchListResult> {
+  return locationApi.searchNearbyLocations(keyword, quickKeywordCode, latitude, longitude, radiusM)
+}
+
+export function getLocationQuickKeywordsData(): Promise<LocationQuickKeywordListResult> {
+  return locationApi.getLocationQuickKeywords()
+}
+
+export function getPayoutMethodItemsData(): Promise<PayoutMethodListResult> {
+  return financeApi.getPayoutMethods()
+}
+
+export function createPayoutMethodData(methodType: string, accountName: string, accountNumber: string, institutionName: string, isDefault: boolean): Promise<PayoutMethodActionResult> {
+  return financeApi.createPayoutMethod(methodType, accountName, accountNumber, institutionName, isDefault)
+}
+
+export function setDefaultPayoutMethodData(id: string, expectedVersion: number): Promise<PayoutMethodActionResult> {
+  return financeApi.setDefaultPayoutMethod(id, expectedVersion)
+}
+
+export function deactivatePayoutMethodData(id: string, expectedVersion: number): Promise<PayoutMethodActionResult> {
+  return financeApi.deactivatePayoutMethod(id, expectedVersion)
+}
+
+export function getEarningsAccountData(accountType: string): Promise<EarningsAccountResult> {
+  return financeApi.getEarningsAccount(accountType)
+}
+
+export function getEarningsTransactionData(accountType: string): Promise<EarningsTransactionListResult> {
+  return financeApi.getEarningsTransactions(accountType)
+}
+
+export function getWithdrawalItemsData(): Promise<WithdrawalListResult> {
+  return financeApi.getWithdrawals()
+}
+
+export function createWithdrawalData(accountType: string, amountMinor: number, payoutMethodId: string, expectedVersion: number): Promise<WithdrawalActionResult> {
+  return financeApi.createWithdrawal(accountType, amountMinor, payoutMethodId, expectedVersion)
+}
+
+export function cancelWithdrawalData(id: string, expectedVersion: number): Promise<WithdrawalActionResult> {
+  return financeApi.cancelWithdrawal(id, expectedVersion)
 }
 
 export function saveProfileDraft(draft: ProfileEditDraft): ActionOutcome {
@@ -513,6 +1605,57 @@ export function applyProviderScheduleBatch(year: number, month: number, scope: s
 
 export function saveProviderSchedule(): ActionOutcome {
   return mockProviderSchedule.saveProviderSchedule()
+}
+
+// 排期管理真实 API；测试账号继续保留 Mock 排期用于开发演示。
+export function getProviderScheduleCalendar(
+  view: string,
+  date: string,
+  dateFrom: string,
+  dateTo: string
+): Promise<ProviderScheduleCalendarResult> {
+  return providerScheduleApi.getProviderScheduleCalendar(view, date, dateFrom, dateTo)
+}
+
+export function getProviderScheduleDay(date: string): Promise<ProviderScheduleDayResult> {
+  return providerScheduleApi.getProviderScheduleDay(date)
+}
+
+export function updateProviderScheduleSlotStatus(
+  slotId: string,
+  statusCode: string,
+  expectedVersion: number
+): Promise<ProviderScheduleSlotResult> {
+  return providerScheduleApi.updateProviderScheduleSlotStatus(slotId, statusCode, expectedVersion)
+}
+
+export function bulkUpdateProviderSchedule(
+  dateFrom: string,
+  dateTo: string,
+  scope: string,
+  action: string,
+  expectedVersion: number,
+  startTime: string = '',
+  endTime: string = ''
+): Promise<ProviderScheduleBulkResult> {
+  return providerScheduleApi.bulkUpdateProviderSchedule(dateFrom, dateTo, scope, action, expectedVersion, startTime, endTime)
+}
+
+export function getProviderScheduleRules(): Promise<ProviderScheduleRuleListResult> {
+  return providerScheduleApi.getProviderScheduleRules()
+}
+
+export function createProviderScheduleRule(
+  weekday: number,
+  startTime: string,
+  endTime: string,
+  slotMinutes: number
+): Promise<ProviderScheduleRuleResult> {
+  return providerScheduleApi.createProviderScheduleRule(weekday, startTime, endTime, slotMinutes)
+}
+
+export function deleteProviderScheduleRule(ruleId: number): Promise<ProviderScheduleRuleResult> {
+  return providerScheduleApi.deleteProviderScheduleRule(ruleId)
 }
 
 export function getProviderOrderItems(tab: string): Array<ProviderOrderItem> {

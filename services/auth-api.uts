@@ -9,6 +9,7 @@ import {
   stringValue,
   HttpResult
 } from './api-client.uts'
+import { clearReferralContext, getPendingReferralContext } from './referral-context.uts'
 import {
   getAccessToken,
   getRefreshToken,
@@ -56,7 +57,8 @@ function parseSessionResponse(result: HttpResult): ActionOutcome {
     stringValue(data, 'primary_role'),
     stringValue(data, 'default_workspace'),
     stringValue(data, 'provider_status'),
-    data['requires_identity_selection'] == true
+    data['requires_identity_selection'] == true,
+    data['requires_phone_binding'] == true
   )
   return {
     ok: true,
@@ -65,7 +67,24 @@ function parseSessionResponse(result: HttpResult): ActionOutcome {
   }
 }
 
+// 注册/绑定手机号时携带邀请归因；仅本地存在待绑定归因时附加
+function withReferralContext(body: any): any {
+  const context = getPendingReferralContext()
+  if (context == null) {
+    return body
+  }
+  body['referral_context'] = {
+    invite_code: context.inviteCode,
+    share_no: context.shareNo,
+    channel: context.channel,
+    campaign_code: context.campaignCode,
+    visitor_id: context.visitorId
+  }
+  return body
+}
+
 function parseLoginResponse(result: HttpResult): ActionOutcome {
+	console.log(result);
   if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
     return {
       ok: false,
@@ -98,8 +117,10 @@ function parseLoginResponse(result: HttpResult): ActionOutcome {
     numberValue(data, 'expires_in'),
     numberValue(data, 'refresh_expires_in'),
     stringValue(data, 'status'),
-    data['requires_identity_selection'] == true
+    data['requires_identity_selection'] == true,
+    data['requires_phone_binding'] == true
   )
+  clearReferralContext()
   return {
     ok: true,
     code: 'LOGIN_SUCCESS',
@@ -118,10 +139,10 @@ export function sendSmsCode(phone: string): Promise<ActionOutcome> {
 
 // 手机号验证码登录或自动注册。
 export function loginWithPhone(phone: string, code: string): Promise<ActionOutcome> {
-  return requestPost('/auth/login/', {
+  return requestPost('/auth/login/', withReferralContext({
     phone: phone,
     code: code
-  }, createIdempotencyKey('faceto-login', phone), '', false).then((result: HttpResult) => {
+  }), createIdempotencyKey('faceto-login', phone), '', false).then((result: HttpResult) => {
     const loginResult = parseLoginResponse(result)
     if (!loginResult.ok) {
       return loginResult
@@ -129,6 +150,187 @@ export function loginWithPhone(phone: string, code: string): Promise<ActionOutco
     // Token 获取成功后立即同步后端身份、默认工作区和申请状态。
     return syncSessionFromApi().then((sessionResult: ActionOutcome) => {
       return sessionResult.ok ? loginResult : sessionResult
+    })
+  })
+}
+
+// 微信 App 登录：先由客户端 SDK 获取临时 code，再提交到后端换取会话。
+export function requestWechatLogin(): Promise<ActionOutcome> {
+  const state = 'faceto-wechat-' + Date.now().toString()
+  return new Promise<ActionOutcome>((resolve) => {
+    uni.login({
+      provider: 'weixin',
+      success: (result) => {
+        const authResult = result.authResult
+        let code = ''
+        if (result.code != null) {
+          code = result.code.toString()
+        }
+        if (code.length == 0 && authResult != null && authResult['code'] != null) {
+          code = authResult['code'].toString()
+        }
+        if (code.length == 0) {
+          resolve({
+            ok: false,
+            code: 'WECHAT_CODE_MISSING',
+            message: '微信登录未返回授权 code'
+          })
+          return
+        }
+        const systemInfo = uni.getSystemInfoSync()
+        const platform = systemInfo.platform == 'ios' ? 'IOS' : 'ANDROID'
+		console.log(result);
+        requestPost('/auth/wechat/login/', withReferralContext({
+          code: code,
+          state: authResult.state,
+          platform: platform
+        }), createIdempotencyKey('faceto-wechat', code), '', false).then((result: HttpResult) => {
+          const loginResult = parseLoginResponse(result)
+          if (!loginResult.ok) {
+            resolve(loginResult)
+            return
+          }
+          syncSessionFromApi().then((sessionResult: ActionOutcome) => {
+            resolve(sessionResult.ok ? loginResult : sessionResult)
+          })
+        })
+      },
+      fail: () => {
+        resolve({
+          ok: false,
+          code: 'WECHAT_AUTH_FAILED',
+          message: '微信授权失败，请稍后重试'
+        })
+      }
+    })
+  })
+}
+
+// Apple 登录（仅 iOS）：uni.login provider=apple 获取 identity_token，再提交后端换取会话。
+// 注意：uni-app x 内置 Apple 登录（uni-oauth）不支持向 Apple SDK 传入自定义 nonce，
+// 生成的 nonce 仅随请求提交给后端，identity_token 中不含对应 nonce 声明；
+// 后端需按 docs/Apple登录-后端配合与联调说明.md 放宽 nonce 校验。
+let appleNonceSeq = 0
+
+function makeAppleNonce(): string {
+  appleNonceSeq = appleNonceSeq + 1
+  return 'faceto-apple-' + Date.now().toString() + '-' + appleNonceSeq.toString()
+}
+
+export function requestAppleLogin(): Promise<ActionOutcome> {
+  const systemInfo = uni.getSystemInfoSync()
+  if (systemInfo.platform != 'ios') {
+    return new Promise<ActionOutcome>((resolve) => {
+      resolve({
+        ok: false,
+        code: 'APPLE_LOGIN_IOS_ONLY',
+        message: 'Apple 登录仅支持 iOS 设备'
+      })
+    })
+  }
+  const nonce = makeAppleNonce()
+  return new Promise<ActionOutcome>((resolve) => {
+    uni.login({
+      provider: 'apple',
+      success: (result) => {
+        let identityToken = ''
+        let authorizationCode = ''
+        const info = result.appleInfo
+        if (info != null) {
+          const tokenValue = info.identityToken
+          if (tokenValue != null) {
+            identityToken = tokenValue
+          }
+          const codeValue = info.authorizationCode
+          if (codeValue != null) {
+            authorizationCode = codeValue
+          }
+        }
+        const authResult = result.authResult
+        if (identityToken.length == 0 && authResult != null && authResult['identityToken'] != null) {
+          identityToken = authResult['identityToken'].toString()
+        }
+        if (authorizationCode.length == 0 && authResult != null && authResult['authorizationCode'] != null) {
+          authorizationCode = authResult['authorizationCode'].toString()
+        }
+        if (identityToken.length == 0) {
+          resolve({
+            ok: false,
+            code: 'APPLE_TOKEN_MISSING',
+            message: 'Apple 登录未返回身份令牌'
+          })
+          return
+        }
+        const body: any = withReferralContext({
+          identity_token: identityToken,
+          nonce: nonce
+        })
+        if (authorizationCode.length > 0) {
+          body['authorization_code'] = authorizationCode
+        }
+        requestPost('/auth/apple/login/', body, createIdempotencyKey('faceto-apple', nonce), '', false).then((result: HttpResult) => {
+          const loginResult = parseLoginResponse(result)
+          if (!loginResult.ok) {
+            resolve(loginResult)
+            return
+          }
+          syncSessionFromApi().then((sessionResult: ActionOutcome) => {
+            resolve(sessionResult.ok ? loginResult : sessionResult)
+          })
+        })
+      },
+      fail: () => {
+        resolve({
+          ok: false,
+          code: 'APPLE_AUTH_FAILED',
+          message: 'Apple 授权失败，请稍后重试'
+        })
+      }
+    })
+  })
+}
+
+// 账号密码登录：使用已设置的登录密码换取会话。
+// 路径按约定 POST /auth/password/login/（当前 OpenAPI 仅注册了 dev 测试路径，生产路径待后端上线）。
+export const PASSWORD_LOGIN_PATH = '/auth/password/login/'
+
+export function loginWithPassword(phone: string, password: string): Promise<ActionOutcome> {
+  return requestPost(PASSWORD_LOGIN_PATH, withReferralContext({
+    phone: phone.trim(),
+    password: password
+  }), createIdempotencyKey('faceto-pwd-login', phone.trim()), '', false).then((result: HttpResult) => {
+    const loginResult = parseLoginResponse(result)
+    if (!loginResult.ok) {
+      return loginResult
+    }
+    return syncSessionFromApi().then((sessionResult: ActionOutcome) => {
+      return sessionResult.ok ? loginResult : sessionResult
+    })
+  })
+}
+
+// 第三方登录后绑定手机号；绑定成功后后端返回新的会话令牌。
+export function bindPhoneNumber(phone: string, code: string): Promise<ActionOutcome> {
+  return requestPost('/users/me/phone-binding/', withReferralContext({
+    phone: phone,
+    code: code
+  }), createIdempotencyKey('faceto-phone-bind', phone), getAccessToken(), false).then((result: HttpResult) => {
+    const bindingResult = parseLoginResponse(result)
+    if (!bindingResult.ok) {
+      return bindingResult
+    }
+    const data = payload(result.body)
+    const merged = data != null && data['merged'] == true
+    const alreadyBound = data != null && data['already_bound'] == true
+    return syncSessionFromApi().then((sessionResult: ActionOutcome) => {
+      if (!sessionResult.ok) {
+        return sessionResult
+      }
+      return {
+        ok: true,
+        code: 'PHONE_BINDING_SUCCESS',
+        message: alreadyBound ? '手机号已绑定' : (merged ? '手机号绑定成功，账号已合并' : '手机号绑定成功')
+      }
     })
   })
 }
@@ -147,7 +349,7 @@ export function refreshLogin(): Promise<ActionOutcome> {
   }
   return requestPost('/auth/refresh/', {
     refresh_token: refreshToken
-  }, createIdempotencyKey('faceto-refresh', refreshToken), '', true).then((result: HttpResult) => {
+  }, createIdempotencyKey('faceto-refresh', refreshToken), '', false).then((result: HttpResult) => {
     const refreshResult = parseLoginResponse(result)
     if (!refreshResult.ok) {
       return refreshResult

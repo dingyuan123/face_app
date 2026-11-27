@@ -1,0 +1,560 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">分享赚钱</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="hero-card">
+					<text class="hero-title">邀请好友，一起见面</text>
+					<text class="hero-subtitle">好友通过你的链接注册即建立邀请关系，活动奖励自动同步</text>
+					<view class="invite-row">
+						<text class="invite-label">我的邀请码</text>
+						<text class="invite-code">{{ overview.inviteCode.length > 0 ? overview.inviteCode : '加载中...' }}</text>
+						<view class="copy-chip" @click="copyInviteCode">
+							<text class="copy-chip-text">复制</text>
+						</view>
+					</view>
+				</view>
+
+				<view class="stats-card">
+					<view class="stat-item">
+						<text class="stat-value">{{ overview.registeredCount }}</text>
+						<text class="stat-label">已邀请注册</text>
+					</view>
+					<view class="stat-line"></view>
+					<view class="stat-item">
+						<text class="stat-value">{{ overview.orderedUserCount }}</text>
+						<text class="stat-label">产生订单</text>
+					</view>
+					<view class="stat-line"></view>
+					<view class="stat-item">
+						<text class="stat-value">{{ validAmountText }}</text>
+						<text class="stat-label">有效订单金额</text>
+					</view>
+				</view>
+
+				<view class="action-row">
+					<view class="action-button action-poster" @click="openPoster">
+						<text class="action-text">分享海报</text>
+					</view>
+					<view class="action-button action-link" @click="copyShareLink">
+						<text class="action-text-light">复制邀请链接</text>
+					</view>
+				</view>
+
+				<view class="section-block">
+					<view class="section-head">
+						<text class="section-title">奖励明细</text>
+						<text class="section-meta">共 {{ rewardTotal }} 条</text>
+					</view>
+
+					<view v-if="rewards.length == 0" class="empty-state">
+						<text class="empty-title">暂无奖励记录</text>
+						<text class="empty-desc">好友注册并完成订单后，奖励会显示在这里</text>
+					</view>
+
+					<view v-else class="reward-list">
+						<view v-for="item in rewards" :key="item.rewardNo" class="reward-item">
+							<view class="reward-main">
+								<text class="reward-title">邀请奖励 · {{ shortOrder(item.orderNo) }}</text>
+								<text class="reward-time">{{ rewardTime(item) }}</text>
+							</view>
+							<view class="reward-side">
+								<text class="reward-amount">{{ rewardAmount(item) }}</text>
+								<text class="reward-status">{{ rewardStatusLabel(item.status) }}</text>
+							</view>
+						</view>
+					</view>
+
+					<view v-if="hasMore" class="load-more" @click="loadMore">
+						<text class="load-more-text">{{ loading ? '加载中...' : '加载更多' }}</text>
+					</view>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { createReferralShareLinkData, getReferralOverviewData, getReferralRewardsData } from '../../services/service-container.uts'
+	import type { ReferralOverview, ReferralOverviewResult, ReferralRewardItem, ReferralRewardsResult, ReferralShareLinkResult } from '../../types/models.uts'
+	import { SHARE_POSTER_ROUTE } from '../../router/route-guard.uts'
+
+	function emptyOverview(): ReferralOverview {
+		return {
+			inviteCode: '',
+			registeredCount: 0,
+			orderedUserCount: 0,
+			validOrderAmountMinor: 0,
+			rewardAmountMinor: 0,
+			rewardCount: 0,
+			shareUrl: ''
+		}
+	}
+
+	const overview = ref<ReferralOverview>(emptyOverview())
+	const rewards = ref<ReferralRewardItem[]>([])
+	const rewardTotal = ref(0)
+	const page = ref(1)
+	const hasMore = ref(false)
+	const loading = ref(false)
+
+	const validAmountText = computed(() : string => {
+		return '¥' + (overview.value.validOrderAmountMinor / 100).toFixed(2)
+	})
+
+	onShow(() => {
+		loadOverview()
+		resetRewards()
+	})
+
+	function loadOverview() {
+		getReferralOverviewData().then((result: ReferralOverviewResult) => {
+			if (result.ok && result.overview != null) {
+				overview.value = result.overview
+			}
+		})
+	}
+
+	function resetRewards() {
+		page.value = 1
+		rewards.value = []
+		rewardTotal.value = 0
+		hasMore.value = false
+		loadRewards()
+	}
+
+	function loadRewards() {
+		if (loading.value) {
+			return
+		}
+		loading.value = true
+		getReferralRewardsData(page.value, 20).then((result: ReferralRewardsResult) => {
+			loading.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const merged: ReferralRewardItem[] = []
+			for (let i = 0; i < rewards.value.length; i++) {
+				merged.push(rewards.value[i])
+			}
+			for (let i = 0; i < result.items.length; i++) {
+				merged.push(result.items[i])
+			}
+			rewards.value = merged
+			rewardTotal.value = result.total
+			hasMore.value = merged.length < result.total
+		})
+	}
+
+	function loadMore() {
+		page.value = page.value + 1
+		loadRewards()
+	}
+
+	function moneyText(amountMinor: number): string {
+		return '¥' + (amountMinor / 100).toFixed(2)
+	}
+
+	function rewardAmount(item: ReferralRewardItem): string {
+		return moneyText(item.amountMinor)
+	}
+
+	function rewardTime(item: ReferralRewardItem): string {
+		const value = item.settledAt.length > 0 ? item.settledAt : item.createdAt
+		return value.length > 16 ? value.substring(0, 16) : value
+	}
+
+	function shortOrder(orderNo: string): string {
+		if (orderNo.length > 12) {
+			return orderNo.substring(0, 12) + '…'
+		}
+		return orderNo
+	}
+
+	function rewardStatusLabel(status: string): string {
+		if (status == 'PENDING' || status == 'LOCKED') {
+			return '待结算'
+		}
+		if (status == 'SETTLED' || status == 'PAID') {
+			return '已到账'
+		}
+		if (status == 'FROZEN') {
+			return '已冻结'
+		}
+		if (status == 'CANCELLED' || status == 'CANCELED') {
+			return '已取消'
+		}
+		return status
+	}
+
+	function copyInviteCode() {
+		const code = overview.value.inviteCode
+		if (code.length == 0) {
+			uni.showToast({
+				title: '邀请码加载中，请稍后重试',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		uni.setClipboardData({
+			data: code,
+			complete: () => {
+				uni.showToast({
+					title: '邀请码已复制',
+					position: 'bottom',
+					icon: 'success'
+				})
+			}
+		})
+	}
+
+	function copyShareLink() {
+		if (overview.value.shareUrl.length > 0) {
+			copyText(overview.value.shareUrl)
+			return
+		}
+		createReferralShareLinkData('SYSTEM').then((result: ReferralShareLinkResult) => {
+			if (!result.ok || result.link == null) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const current = overview.value
+			overview.value = {
+				inviteCode: result.link.inviteCode.length > 0 ? result.link.inviteCode : current.inviteCode,
+				registeredCount: current.registeredCount,
+				orderedUserCount: current.orderedUserCount,
+				validOrderAmountMinor: current.validOrderAmountMinor,
+				rewardAmountMinor: current.rewardAmountMinor,
+				rewardCount: current.rewardCount,
+				shareUrl: result.link.shareUrl
+			}
+			copyText(result.link.shareUrl)
+		})
+	}
+
+	function copyText(text: string) {
+		uni.setClipboardData({
+			data: text,
+			complete: () => {
+				uni.showToast({
+					title: '邀请链接已复制',
+					position: 'bottom',
+					icon: 'success'
+				})
+			}
+		})
+	}
+
+	function openPoster() {
+		uni.navigateTo({
+			url: SHARE_POSTER_ROUTE
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/profile/profile'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 50rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.hero-card {
+		margin: 12rpx 32rpx 0;
+		padding: 34rpx 30rpx;
+		flex-direction: column;
+		background-image: linear-gradient(to bottom right, #FD5A6B, #FCAE59);
+		border-radius: 30rpx;
+	}
+
+	.hero-title {
+		font-size: 42rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.hero-subtitle {
+		margin-top: 12rpx;
+		font-size: 24rpx;
+		color: #FFEDE8;
+	}
+
+	.invite-row {
+		margin-top: 26rpx;
+		flex-direction: row;
+		align-items: center;
+		background-color: rgba(255, 255, 255, 0.18);
+		border-radius: 18rpx;
+		padding: 18rpx 22rpx;
+	}
+
+	.invite-label {
+		font-size: 24rpx;
+		color: #FFEDE8;
+	}
+
+	.invite-code {
+		margin-left: 16rpx;
+		flex: 1;
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.copy-chip {
+		padding: 10rpx 24rpx;
+		background-color: #FFFFFF;
+		border-radius: 20rpx;
+	}
+
+	.copy-chip-text {
+		font-size: 22rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.stats-card {
+		margin: 22rpx 32rpx 0;
+		padding: 28rpx 10rpx;
+		flex-direction: row;
+		align-items: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.stat-item {
+		flex: 1;
+		flex-direction: column;
+		align-items: center;
+	}
+
+	.stat-value {
+		font-size: 36rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.stat-label {
+		margin-top: 8rpx;
+		font-size: 22rpx;
+		color: #8D817B;
+	}
+
+	.stat-line {
+		width: 1rpx;
+		height: 56rpx;
+		background-color: #F0E2DA;
+	}
+
+	.action-row {
+		margin: 22rpx 32rpx 0;
+		flex-direction: row;
+		justify-content: space-between;
+	}
+
+	.action-button {
+		flex: 1;
+		height: 92rpx;
+		align-items: center;
+		justify-content: center;
+		border-radius: 24rpx;
+	}
+
+	.action-poster {
+		margin-right: 16rpx;
+		background-color: #FFE3DC;
+	}
+
+	.action-link {
+		background-color: #FD5A6B;
+	}
+
+	.action-text {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #E2596B;
+	}
+
+	.action-text-light {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.section-block {
+		margin: 30rpx 32rpx 0;
+	}
+
+	.section-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.section-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.section-meta {
+		font-size: 22rpx;
+		color: #B7A9A1;
+	}
+
+	.empty-state {
+		margin-top: 20rpx;
+		padding: 60rpx 30rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 24rpx;
+	}
+
+	.empty-title {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.empty-desc {
+		margin-top: 10rpx;
+		font-size: 22rpx;
+		color: #B7A9A1;
+	}
+
+	.reward-list {
+		margin-top: 16rpx;
+	}
+
+	.reward-item {
+		margin-bottom: 16rpx;
+		padding: 24rpx 26rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 22rpx;
+	}
+
+	.reward-main {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.reward-title {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.reward-time {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #B7A9A1;
+	}
+
+	.reward-side {
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.reward-amount {
+		font-size: 30rpx;
+		font-weight: 800;
+		color: #FD5A6B;
+	}
+
+	.reward-status {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #8D817B;
+	}
+
+	.load-more {
+		margin-top: 6rpx;
+		height: 76rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 20rpx;
+	}
+
+	.load-more-text {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.bottom-space {
+		height: 40rpx;
+	}
+</style>

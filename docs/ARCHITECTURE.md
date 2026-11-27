@@ -42,6 +42,14 @@ faceTo_app/
 │   ├── provider-api.uts     服务者入驻申请（创建/查询/修改/媒体上传）
 │   ├── provider-business-api.uts  服务者资料、服务管理、服务上下架/提审
 │   ├── provider-moments-api.uts   服务者动态管理（列表/草稿/修改/发布/删除/挂载服务）
+│   ├── moments-api.uts      公开动态（类目/列表/详情/上下相邻/游标分页）
+│   ├── provider-public-api.uts  公开服务者资料、评价、可预约时间
+│   ├── social-api.uts        关注、收藏、动态点赞/评论接口边界
+│   ├── provider-schedule-api.uts  排期日历、时段状态、批量设置、周规则
+│   ├── orders-api.uts        预约订单创建、余额支付、取消
+│   ├── provider-business-api.uts  服务者管理与公开服务详情
+│   ├── wallet-api.uts        钱包余额与交易流水
+├── finance-api.uts      收款方式、收益账户、收益流水与提现
 │   ├── service-container.uts 统一业务门面（约 94 个导出函数；页面只 import 这里）
 │   └── mock-*.uts            各业务模块 Mock 实现（34 个文件）
 ├── pages/                   页面（按业务域分组，见下表）
@@ -72,7 +80,12 @@ faceTo_app/
 - Mock/真实 API 切换规则（现状）：
   - `sessionState.userId` 以 `test-`/`mock-` 开头（开发测试账号）→ 走 `mock-*.uts`；
   - 真实账号 → 走 `*-api.uts`；
-  - 动态流、资讯、消息、搜索、订单、收藏、关注、钱包、优惠券、会员、聊天、评价、排期、服务者订单/财务/数据看板/认证等模块**尚未接后端**，目前全部走 Mock（矩阵见 `docs/PROJECT_STATUS.md`）。
+  - 公开动态列表、详情、上下相邻和动态类目已走 `moments-api.uts`；动态点赞、评论、删除本人评论已走 `social-api.uts`。
+  - 公开服务者资料/评价/可预约时间、关注/取消关注、我的关注、收藏/取消收藏、我的收藏已走真实 API。
+  - 服务者排期日历、单日时段、时段状态、批量设置和周规则已走 `provider-schedule-api.uts`。
+  - 用户预约订单创建/余额支付/取消、订单列表/详情/汇总，以及服务者订单列表/详情/汇总/接单/拒单/确认完成已走 `orders-api.uts`；订单评价、我的评价、服务者评价管理和回复已走 `review-api.uts`；钱包余额/流水已走 `wallet-api.uts`；收款方式、收益账户、收益流水和提现已走 `finance-api.uts`。
+  - 公开服务详情已走 `/services/{id}/`，订单数量和个人页面数量汇总已走 `/orders/summary/`、`/users/me/summary/`。
+  - 资讯、消息、搜索、优惠券、会员、聊天、评价、服务者财务/数据看板/认证等模块**尚未接后端**，目前走 Mock（矩阵见 `docs/PROJECT_STATUS.md`）。
 - HTTP 层约定：后端响应 `{code, message, data}`，`payload()` 兼容直接返回业务对象；错误信息可含 `details` 字段（已用于申请表单字段级校验提示）；写操作带 `Idempotency-Key` 防重复；401 统一清态并跳登录页（登录/退出接口自身除外）；媒体展示用后端短期签名 `display_url`。
 
 ## 五、关键技术方案

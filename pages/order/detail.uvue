@@ -4,14 +4,16 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">订单详情</text>
 					<view class="nav-placeholder"></view>
 				</view>
 
-				<view class="status-banner">
-					<image class="status-icon" :src="statusIcon(order.status)" mode="aspectFit"></image>
+				<view class="status-banner" :class="statusBackgroundClass(order.status)">
+					<view class="status-icon-wrap">
+						<image class="status-icon" :src="statusIcon(order.status)" mode="aspectFit"></image>
+					</view>
 					<view class="status-copy">
 						<text class="status-title">{{ order.status }}</text>
 						<text class="status-desc">{{ order.statusDescription }}</text>
@@ -21,7 +23,7 @@
 				<view class="section-card service-section">
 					<text class="section-label">预约服务</text>
 					<view class="service-row">
-						<image class="service-image" src="/static/content/billiards.png" mode="aspectFill"></image>
+						<image class="service-image" :src="order.serviceCover" mode="aspectFill"></image>
 						<view class="service-main">
 							<text class="service-title">{{ order.serviceTitle }}</text>
 							<text class="service-meta">{{ order.serviceLocation }}</text>
@@ -34,14 +36,14 @@
 				<view class="section-card">
 					<text class="section-title">预约信息</text>
 					<view class="info-row">
-						<text class="info-icon">◷</text>
+						<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 						<view class="info-copy">
 							<text class="info-title">{{ order.appointmentDate }}</text>
 							<text class="info-desc">{{ order.appointmentTime }}</text>
 						</view>
 					</view>
 					<view class="info-row">
-						<text class="info-icon">⌖</text>
+						<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 						<view class="info-copy">
 							<text class="info-title">{{ order.locationName }}</text>
 							<text class="info-desc">{{ order.locationAddress }}</text>
@@ -56,25 +58,27 @@
 					<text class="section-title">见面双方</text>
 					<view class="person-row">
 						<view class="person-avatar provider-avatar">
-							<text class="person-avatar-text">哲</text>
+							<image v-if="order.providerAvatar.length > 0" class="person-avatar-image" :src="order.providerAvatar" mode="aspectFill"></image>
+							<text v-else class="person-avatar-text">{{ providerInitial(order.providerName) }}</text>
 						</view>
 						<view class="person-copy">
 							<view class="person-name-row">
 								<text class="person-name">服务者 · {{ order.providerName }}</text>
-								<view class="verified-pill">
-									<text class="verified-text">✓ 已认证</text>
+								<view v-if="order.providerVerified" class="verified-pill">
+									<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">已认证</text></view>
 								</view>
 							</view>
-							<text class="person-desc">{{ order.providerRating }}</text>
+							<text class="person-desc">{{ providerStatsText(order) }}</text>
 						</view>
 						<view class="contact-button" @click="contactProvider">
-							<text class="contact-text">联系</text>
+							<text class="contact-text">{{ order.contactAction }}</text>
 						</view>
 					</view>
 					<view class="people-divider"></view>
 					<view class="person-row">
 						<view class="person-avatar customer-avatar">
-							<text class="person-avatar-text">我</text>
+							<image v-if="order.customerAvatar.length > 0" class="person-avatar-image" :src="order.customerAvatar" mode="aspectFill"></image>
+							<text v-else class="person-avatar-text">{{ providerInitial(order.customerName) }}</text>
 						</view>
 						<view class="person-copy">
 							<text class="person-name">预约用户 · {{ order.customerName }}</text>
@@ -90,7 +94,11 @@
 					<text class="section-title">金额明细</text>
 					<view class="amount-row">
 						<text class="amount-label">服务费用</text>
-						<text class="amount-value">¥68.00</text>
+						<text class="amount-value">{{ order.servicePrice }}</text>
+					</view>
+					<view v-if="order.discountAmount.length > 0" class="amount-row">
+						<text class="amount-label">{{ order.couponName.length > 0 ? order.couponName : '优惠抵扣' }}{{ order.couponStatusText.length > 0 ? '（' + order.couponStatusText + '）' : '' }}</text>
+						<text class="amount-value discount-value">{{ order.discountAmount }}</text>
 					</view>
 					<view class="amount-row">
 						<text class="amount-label">平台服务费</text>
@@ -105,6 +113,9 @@
 
 				<view class="section-card">
 					<text class="section-title">订单进度</text>
+					<view v-if="order.timeline.length == 0" class="timeline-empty">
+						<text class="timeline-empty-text">暂无订单进度</text>
+					</view>
 					<view class="timeline">
 						<view v-for="(item, index) in order.timeline" :key="item.title" class="timeline-item">
 							<view class="timeline-marker-wrap">
@@ -125,10 +136,22 @@
 		</scroll-view>
 
 		<view class="bottom-bar">
-			<view class="rule-button" @click="openRules">
+			<view v-if="order.status == '待支付'" class="rule-button" @click="confirmCancel">
+				<text class="rule-text">取消订单</text>
+			</view>
+			<view v-else class="rule-button" @click="openRules">
 				<text class="rule-text">订单规则</text>
 			</view>
-			<view class="contact-button-large" @click="contactProvider">
+			<view v-if="order.status == '待支付'" class="contact-button-large" @click="confirmPay">
+				<text class="contact-large-text">去支付</text>
+			</view>
+			<view v-else-if="order.status == '待确认'" class="contact-button-large" @click="confirmCompletion">
+				<text class="contact-large-text">确认完成</text>
+			</view>
+			<view v-else-if="canReview()" class="contact-button-large" @click="openReview">
+				<text class="contact-large-text">去评价</text>
+			</view>
+			<view v-else class="contact-button-large" @click="contactProvider">
 				<text class="contact-large-text">联系对方</text>
 			</view>
 		</view>
@@ -136,30 +159,221 @@
 </template>
 
 <script setup lang="uts">
-	import { getOrderDetail } from '../../services/service-container.uts'
-	import type { OrderDetail } from '../../types/models.uts'
+	import { cancelBookingOrder, getOrderDetailData, performUserOrderAction } from '../../services/service-container.uts'
+	import type { BookingOrderResult, OrderDetail, OrderDetailLoadResult, ProviderOrderActionResult } from '../../types/models.uts'
 
-	const order = ref<OrderDetail>(getOrderDetail('order-002'))
+	function emptyOrderDetail(): OrderDetail {
+		return {
+			id: '',
+			version: 0,
+			serviceId: '',
+			providerId: '',
+			status: '',
+			statusCode: '',
+			currentStatus: '',
+			reviewStatus: '',
+			statusDescription: '',
+			serviceTitle: '',
+			serviceLocation: '',
+			serviceDuration: '',
+			servicePrice: '',
+			serviceCover: '',
+			appointmentDate: '',
+			appointmentTime: '',
+			locationName: '',
+			locationAddress: '',
+			providerName: '',
+			providerAvatar: '',
+			providerVerified: false,
+			providerRating: '',
+			providerReviewCount: 0,
+			providerCompleted: '',
+			customerName: '',
+			customerPhone: '',
+			customerAvatar: '',
+			contactAction: '联系服务者',
+			contactCanCall: false,
+			nextActionLabel: '',
+			platformFee: '',
+			totalAmount: '',
+			payableAmountMinor: 0,
+			couponName: '',
+			couponStatusText: '',
+			discountAmount: '',
+			originalAmount: '',
+			timeline: []
+		}
+	}
+
+	const order = ref<OrderDetail>(emptyOrderDetail())
+	const loading = ref(false)
+	const errorText = ref('')
+	const cancelling = ref(false)
+	const confirming = ref(false)
 
 	onLoad((options) => {
+		if (options == null) {
+			return
+		}
 		const id = options['orderId'] as string
-		order.value = getOrderDetail(id != null && id.length > 0 ? decodeURIComponent(id) : 'order-002')
+		const orderNo = id != null && id.length > 0 ? decodeURIComponent(id) : ''
+		if (orderNo.length == 0) {
+			errorText.value = '缺少订单号'
+			return
+		}
+		loading.value = true
+		getOrderDetailData(orderNo).then((result: OrderDetailLoadResult) => {
+			loading.value = false
+			if (result.ok && result.order != null) {
+				order.value = result.order
+			} else {
+				errorText.value = result.message
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+			}
+		})
 	})
+
+	function canReview(): boolean {
+		return order.value.currentStatus == 'COMPLETED' && order.value.reviewStatus == 'NOT_REVIEWED'
+	}
+
+	function openReview() {
+		uni.navigateTo({
+			url: '/pages/review/review?orderId=' + encodeURIComponent(order.value.id)
+		})
+	}
+
+	function refreshDetail() {
+		if (order.value.id.length == 0) {
+			return
+		}
+		getOrderDetailData(order.value.id).then((result: OrderDetailLoadResult) => {
+			if (result.ok && result.order != null) {
+				order.value = result.order
+			}
+		})
+	}
+
+	function confirmCancel() {
+		if (cancelling.value) {
+			return
+		}
+		uni.showModal({
+			title: '取消订单',
+			content: '确定取消这笔待支付订单吗？取消后需要重新预约。',
+			confirmText: '确认取消',
+			cancelText: '暂不取消',
+			success: (result) => {
+				if (result.confirm) {
+					cancelling.value = true
+					cancelBookingOrder(order.value.id, order.value.version, '用户主动取消').then((cancelResult: BookingOrderResult) => {
+						cancelling.value = false
+						uni.showToast({
+							title: cancelResult.message,
+							position: 'bottom',
+							icon: cancelResult.ok ? 'success' : 'none'
+						})
+						if (cancelResult.ok) {
+							refreshDetail()
+						}
+					})
+				}
+			}
+		})
+	}
+
+	function confirmPay() {
+		uni.navigateTo({
+			url: '/pages/order/pay?orderId=' + encodeURIComponent(order.value.id)
+		})
+	}
+
+	function confirmCompletion() {
+		if (confirming.value) {
+			return
+		}
+		uni.showModal({
+			title: '确认完成订单',
+			content: '请确认服务已经完成。确认后订单将变为已完成。',
+			confirmText: '确认完成',
+			cancelText: '暂不确认',
+			success: (result) => {
+				if (result.confirm) {
+					confirming.value = true
+					performUserOrderAction(order.value.id, 'confirm', order.value.version).then((actionResult: ProviderOrderActionResult) => {
+						confirming.value = false
+						uni.showToast({
+							title: actionResult.message,
+							position: 'bottom',
+							icon: actionResult.ok ? 'success' : 'none'
+						})
+						if (actionResult.ok) {
+							refreshDetail()
+						}
+					})
+				}
+			}
+		})
+	}
 
 	function statusIcon(status: string): string {
 		if (status == '已完成') {
-			return '/static/order/status-completed.png'
+			return '/static/order-status/status-completed.png'
 		}
-		if (status == '进行中' || status == '待履约') {
-			return '/static/order/status-progress.png'
+		if (status == '进行中' || status == '待确认') {
+			return '/static/order-status/status-in-progress.png'
+		}
+		if (status == '待履约') {
+			return '/static/order-status/status-pending-fulfillment.png'
+		}
+		if (status == '待接单') {
+			return '/static/order-status/status-pending-acceptance.png'
 		}
 		if (status == '待支付') {
-			return '/static/order/status-pending.png'
+			return '/static/order-status/status-pending-payment.png'
 		}
-		if (status == '已取消') {
-			return '/static/order/status-cancelled.png'
+		return '/static/order-status/status-pending-payment.png'
+	}
+
+	function providerInitial(name: string): string {
+		if (name.length == 0) {
+			return '用'
 		}
-		return '/static/order/status-accepted.png'
+		return name.substring(0, 1)
+	}
+
+	function providerStatsText(order: OrderDetail): string {
+		let text = order.providerRating + ' · ' + order.providerCompleted
+		if (order.providerReviewCount > 0) {
+			text += ' · ' + order.providerReviewCount.toString() + ' 条评价'
+		}
+		return text
+	}
+
+	function statusBackgroundClass(status: string): string {
+		if (status == '待支付') {
+			return 'status-bg-pending-payment'
+		}
+		if (status == '待接单') {
+			return 'status-bg-pending-acceptance'
+		}
+		if (status == '待履约') {
+			return 'status-bg-pending-fulfillment'
+		}
+		if (status == '进行中') {
+			return 'status-bg-in-progress'
+		}
+		if (status == '待确认') {
+			return 'status-bg-pending-confirm'
+		}
+		if (status == '已完成') {
+			return 'status-bg-completed'
+		}
+		return 'status-bg-cancelled'
 	}
 
 	function timelineClass(state: string): string {
@@ -184,26 +398,31 @@
 	}
 
 	function openLocation() {
-		uni.showToast({
-			title: '地图查看将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		if (order.value.locationLatitude == 0 && order.value.locationLongitude == 0) {
+			uni.showToast({
+				title: '该订单暂未提供地点坐标',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		uni.openLocation({
+			latitude: order.value.locationLatitude,
+			longitude: order.value.locationLongitude,
+			name: order.value.locationName,
+			address: order.value.locationAddress
 		})
 	}
 
 	function contactProvider() {
-		uni.showToast({
-			title: '联系服务者将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/chat/detail?orderNo=' + encodeURIComponent(order.value.id)
 		})
 	}
 
 	function contactCustomer() {
-		uni.showToast({
-			title: '联系用户将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/chat/detail?orderNo=' + encodeURIComponent(order.value.id)
 		})
 	}
 
@@ -269,14 +488,57 @@
 		align-items: center;
 		margin: 18px 24px;
 		padding: 18px;
-		background-color: #FFF1F2;
-		border: 1px solid #FFD9DC;
+		border: 1px solid transparent;
 		border-radius: 18px;
 	}
 
+	.status-bg-pending-payment {
+		background-color: #FFF0F2;
+		border-color: #FFD9DC;
+	}
+
+	.status-bg-pending-acceptance {
+		background-color: #FFF7E8;
+		border-color: #F6D39C;
+	}
+
+	.status-bg-pending-fulfillment {
+		background-color: #FFF3E9;
+		border-color: #FFD9C2;
+	}
+
+	.status-bg-in-progress {
+		background-color: #FFF0F2;
+		border-color: #FFD9DC;
+	}
+
+	.status-bg-pending-confirm {
+		background-color: #FFF7E8;
+		border-color: #F6D39C;
+	}
+
+	.status-bg-completed {
+		background-color: #EAF9F3;
+		border-color: #BEEAD7;
+	}
+
+	.status-bg-cancelled {
+		background-color: #F3EFEC;
+		border-color: #E4DAD4;
+	}
+
+	.status-icon-wrap {
+		width: 52px;
+		height: 52px;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFFFFF;
+		border-radius: 50%;
+	}
+
 	.status-icon {
-		width: 64px;
-		height: 64px;
+		width: 34px;
+		height: 34px;
 	}
 
 	.status-copy {
@@ -405,6 +667,12 @@
 		border-radius: 50%;
 	}
 
+	.person-avatar-image {
+		width: 58px;
+		height: 58px;
+		border-radius: 50%;
+	}
+
 	.provider-avatar {
 		background-color: #FFF1F2;
 	}
@@ -482,6 +750,10 @@
 		color: #8D817B;
 	}
 
+	.discount-value {
+		color: #FD5A6B;
+	}
+
 	.amount-value {
 		font-size: 14px;
 		font-weight: 600;
@@ -508,6 +780,16 @@
 
 	.timeline {
 		margin-top: 17px;
+	}
+
+	.timeline-empty {
+		padding: 18px 0 5px;
+		align-items: center;
+	}
+
+	.timeline-empty-text {
+		font-size: 13px;
+		color: #8D817B;
 	}
 
 	.timeline-item {

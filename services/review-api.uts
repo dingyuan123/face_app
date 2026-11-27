@@ -1,0 +1,339 @@
+import {
+  MyReviewDisplayItem,
+  MyReviewListResult,
+  OrderReviewActionResult,
+  OrderReviewData,
+  OrderReviewLoadResult,
+  ProviderReviewItem,
+  ProviderReviewManagementListResult,
+  ReviewTagItem,
+  ReviewTagListResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function stringArray(source: any, key: string): string[] {
+  const result: string[] = []
+  if (source == null) {
+    return result
+  }
+  const values = source[key]
+  if (values == null) {
+    return result
+  }
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i].toString()
+    if (value.length > 0) {
+      result.push(value)
+    }
+  }
+  return result
+}
+
+function mapReview(data: any): OrderReviewData {
+  return {
+    id: stringValue(data, 'id'),
+    orderNo: stringValue(data, 'order_no'),
+    rating: numberValue(data, 'rating'),
+    content: stringValue(data, 'content'),
+    isAnonymous: data['is_anonymous'] == true,
+    tagCodes: stringArray(data, 'tag_codes'),
+    providerPublicId: stringValue(data, 'provider_public_id'),
+    userPublicId: stringValue(data, 'user_public_id'),
+    createdAt: stringValue(data, 'created_at')
+  }
+}
+
+function mapTag(data: any): ReviewTagItem {
+  return {
+    code: stringValue(data, 'code'),
+    name: stringValue(data, 'name'),
+    category: stringValue(data, 'category'),
+    sortOrder: numberValue(data, 'sort_order')
+  }
+}
+
+function reviewMediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  return display.length > 0 ? display : stringValue(media, 'content_url')
+}
+
+function reviewUserAvatar(user: any): string {
+  return reviewMediaUrl(user == null ? null : user['avatar_media'])
+}
+
+function reviewUserNickname(user: any, fallback: string): string {
+  const name = stringValue(user, 'nickname')
+  return name.length > 0 ? name : fallback
+}
+
+function reviewServiceTitle(service: any): string {
+  return stringValue(service, 'title').length > 0 ? stringValue(service, 'title') : '服务订单'
+}
+
+function reviewReplyContent(data: any): string {
+  const reply = data == null ? null : data['reply']
+  return stringValue(reply, 'content')
+}
+
+function mapMyReviewItem(data: any): MyReviewDisplayItem {
+  const service = data == null ? null : data['service']
+  const review = data == null ? null : data['review']
+  const provider = review == null ? null : review['provider']
+  const itemType = stringValue(data, 'item_type')
+  const status = stringValue(data, 'status')
+  return {
+    id: review == null ? stringValue(data, 'order_no') : stringValue(review, 'id'),
+    itemType: itemType,
+    status: status,
+    orderNo: stringValue(data, 'order_no'),
+    providerName: reviewUserNickname(provider, '服务者'),
+    providerAvatar: reviewUserAvatar(provider),
+    serviceTitle: reviewServiceTitle(service),
+    rating: review == null ? 0 : numberValue(review, 'rating'),
+    date: review == null ? stringValue(data, 'created_at') : stringValue(review, 'created_at'),
+    content: review == null ? '' : stringValue(review, 'content'),
+    tags: stringArray(review == null ? {} : review, 'tag_codes'),
+    canReview: itemType == 'PENDING_REVIEW' || status == 'PENDING',
+    reviewDeadline: stringValue(data, 'review_deadline')
+  }
+}
+
+function mapProviderReviewItem(data: any): ProviderReviewItem {
+  const user = data == null ? null : data['user']
+  const service = data == null ? null : data['service']
+  return {
+    id: stringValue(data, 'id'),
+    userName: reviewUserNickname(user, data != null && data['is_anonymous'] == true ? '匿名用户' : '用户'),
+    avatar: reviewUserAvatar(user),
+    rating: numberValue(data, 'rating'),
+    content: stringValue(data, 'content'),
+    createdAt: stringValue(data, 'created_at'),
+    serviceTitle: reviewServiceTitle(service),
+    reply: reviewReplyContent(data)
+  }
+}
+
+function listSource(data: any, keys: string[]): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const value = data[keys[i]]
+    if (value == null) {
+      continue
+    }
+    if (value['length'] != null) {
+      return value
+    }
+    const nested = listSource(value, keys)
+    if (nested != null) {
+      return nested
+    }
+  }
+  return null
+}
+
+export function getReviewTags(): Promise<ReviewTagListResult> {
+  return requestGet('/review-options/tags/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'REVIEW_TAGS_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const source = listSource(payload(result.body), ['items', 'results', 'tags', 'data'])
+    const items: ReviewTagItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapTag(source[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'REVIEW_TAGS_LOADED',
+      message: '评价标签已加载',
+      items: items
+    }
+  })
+}
+
+function reviewSource(data: any): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data.length > 0 ? data[0] : null
+  }
+  const nested = data['review']
+  if (nested != null) {
+    return reviewSource(nested)
+  }
+  return data
+}
+
+function hasReviewData(data: any): boolean {
+  if (data == null) {
+    return false
+  }
+  return stringValue(data, 'id').length > 0 ||
+    stringValue(data, 'order_no').length > 0 ||
+    stringValue(data, 'created_at').length > 0 ||
+    numberValue(data, 'rating') > 0
+}
+
+export function getOrderReview(orderNo: string): Promise<OrderReviewLoadResult> {
+  return requestGet('/orders/' + encodeURIComponent(orderNo) + '/reviews/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode == 404) {
+      return {
+        ok: true,
+        code: 'ORDER_REVIEW_NOT_FOUND',
+        message: '暂未评价',
+        review: null
+      }
+    }
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'ORDER_REVIEW_FAILED',
+        message: businessMessage(result),
+        review: null
+      }
+    }
+    const data = reviewSource(payload(result.body))
+    if (!hasReviewData(data)) {
+      return {
+        ok: true,
+        code: 'ORDER_REVIEW_NOT_FOUND',
+        message: '暂未评价',
+        review: null
+      }
+    }
+    return {
+      ok: true,
+      code: 'ORDER_REVIEW_LOADED',
+      message: '订单评价已加载',
+      review: mapReview(data)
+    }
+  })
+}
+
+export function submitOrderReview(
+  orderNo: string,
+  rating: number,
+  tagCodes: string[],
+  content: string,
+  isAnonymous: boolean
+): Promise<OrderReviewActionResult> {
+  return requestPost('/orders/' + encodeURIComponent(orderNo) + '/reviews/', {
+    rating: rating,
+    content: content,
+    tag_codes: tagCodes,
+    is_anonymous: isAnonymous
+  }, 'faceto-order-review-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'ORDER_REVIEW_FAILED',
+        message: businessMessage(result),
+        review: null
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'ORDER_REVIEW_EMPTY',
+        message: '评价提交结果为空',
+        review: null
+      }
+    }
+    return {
+      ok: true,
+      code: 'ORDER_REVIEW_SUBMITTED',
+      message: '评价已提交，感谢你的真实反馈',
+      review: mapReview(data)
+    }
+  })
+}
+
+export function getMyReviewItems(status: string = 'ALL'): Promise<MyReviewListResult> {
+  return requestGet('/me/reviews/?page=1&page_size=50&status=' + encodeURIComponent(status), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'MY_REVIEWS_FAILED', message: businessMessage(result), items: [], pendingCount: 0, reviewedCount: 0 }
+    }
+    const data = payload(result.body)
+    const source = listSource(data, ['items'])
+    const items: MyReviewDisplayItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapMyReviewItem(source[i]))
+      }
+    }
+    const summary = data == null ? null : data['summary']
+    return {
+      ok: true,
+      code: 'MY_REVIEWS_LOADED',
+      message: '我的评价已加载',
+      items: items,
+      pendingCount: numberValue(summary, 'pending_count'),
+      reviewedCount: numberValue(summary, 'reviewed_count')
+    }
+  })
+}
+
+export function getProviderReviewItems(): Promise<ProviderReviewManagementListResult> {
+  return requestGet('/provider-reviews/?page=1&page_size=50', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_REVIEWS_FAILED', message: businessMessage(result), items: [], averageRating: '0.00', reviewCount: 0, replyCount: 0, replyRate: '0%', ratingDistribution: [] }
+    }
+    const data = payload(result.body)
+    const source = listSource(data, ['items'])
+    const items: ProviderReviewItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapProviderReviewItem(source[i]))
+      }
+    }
+    const summary = data == null ? null : data['summary']
+    return {
+      ok: true,
+      code: 'PROVIDER_REVIEWS_LOADED',
+      message: '服务者评价已加载',
+      items: items,
+      averageRating: stringValue(summary, 'average_rating'),
+      reviewCount: numberValue(summary, 'review_count'),
+      replyCount: numberValue(summary, 'reply_count'),
+      replyRate: stringValue(summary, 'reply_rate'),
+      ratingDistribution: []
+    }
+  })
+}
+
+export function replyProviderReview(reviewId: string, content: string): Promise<ProviderReviewManagementListResult> {
+  return requestPost('/provider-reviews/' + encodeURIComponent(reviewId) + '/reply/', {
+    content: content
+  }, 'faceto-provider-review-reply-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_REVIEW_REPLY_FAILED', message: businessMessage(result), items: [], averageRating: '0.00', reviewCount: 0, replyCount: 0, replyRate: '0%', ratingDistribution: [] }
+    }
+    return { ok: true, code: 'PROVIDER_REVIEW_REPLIED', message: '回复已发布', items: [], averageRating: '0.00', reviewCount: 0, replyCount: 0, replyRate: '0%', ratingDistribution: [] }
+  })
+}

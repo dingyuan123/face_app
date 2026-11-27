@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">数据看板</text>
 				<view class="nav-placeholder"></view>
@@ -34,7 +34,7 @@
 					</view>
 					<view class="trend-total">
 						<text class="trend-total-label">合计</text>
-						<text class="trend-total-value">¥12,860</text>
+						<text class="trend-total-value">{{ totalIncome }}</text>
 					</view>
 				</view>
 				<view class="chart-area">
@@ -73,7 +73,10 @@
 
 			<view class="insight-card">
 				<text class="insight-title">经营建议</text>
-				<text class="insight-text">周末订单转化率较高，可适当增加周末可约时段；服务详情页访问到预约仍有提升空间。</text>
+				<view v-if="suggestions.length > 0" class="insight-list">
+						<text v-for="item in suggestions" :key="item" class="insight-text">{{ item }}</text>
+					</view>
+					<text v-else class="insight-text">暂无经营建议，保持稳定服务即可。</text>
 			</view>
 
 			<view class="brand-footer">
@@ -85,14 +88,62 @@
 </template>
 
 <script setup lang="uts">
-	import { getProviderAnalytics } from '../../services/service-container.uts'
-	import type { ProviderAnalyticsSummary } from '../../types/models.uts'
+	import { getProviderDashboardData } from '../../services/service-container.uts'
+	import type { ProviderAnalyticsSummary, ProviderDashboardData, ProviderDashboardResult } from '../../types/models.uts'
+
+	function emptyAnalytics(): ProviderAnalyticsSummary {
+		return {
+			metrics: [],
+			trend: [],
+			funnel: []
+		}
+	}
 
 	const period = ref('近7天')
-	const summary = ref<ProviderAnalyticsSummary>(getProviderAnalytics())
+	const summary = ref<ProviderAnalyticsSummary>(emptyAnalytics())
+	const totalIncome = ref('¥0.00')
+	const suggestions = ref<string[]>([])
+
+	function applyAnalytics(data: ProviderDashboardData) {
+		const next: ProviderAnalyticsSummary = {
+			metrics: data.overviewMetrics,
+			trend: data.trend,
+			funnel: data.funnel
+		}
+		summary.value = next
+		totalIncome.value = data.overviewIncomeDisplay
+		const texts: string[] = []
+		for (let i = 0; i < data.suggestions.length; i++) {
+			texts.push(data.suggestions[i])
+		}
+		suggestions.value = texts
+	}
+
+	function loadAnalytics() {
+		const range = period.value == '近30天' ? '30d' : '7d'
+		getProviderDashboardData(range).then((result: ProviderDashboardResult) => {
+			if (result.ok && result.dashboard != null) {
+				applyAnalytics(result.dashboard)
+				return
+			}
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'none'
+			})
+		})
+	}
+
+	onShow(() => {
+		loadAnalytics()
+	})
 
 	function changePeriod(value: string) {
+		if (period.value == value) {
+			return
+		}
 		period.value = value
+		loadAnalytics()
 	}
 
 	function barClass(level: number): string {
@@ -452,6 +503,10 @@
 		font-size: 25rpx;
 		font-weight: 700;
 		color: #8B641F;
+	}
+
+	.insight-list {
+		flex-direction: column;
 	}
 
 	.insight-text {

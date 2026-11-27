@@ -1,6 +1,6 @@
 import { ActionOutcome } from '../types/models.uts'
 
-export function submitIdVerification(realName: string, idNumber: string): ActionOutcome {
+export function submitIdVerification(realName: string, idNumber: string, idCardFrontPath: string = '', idCardBackPath: string = ''): ActionOutcome {
   const name = realName.trim()
   const id = idNumber.trim()
   if (name.length < 2) {
@@ -15,6 +15,13 @@ export function submitIdVerification(realName: string, idNumber: string): Action
       ok: false,
       code: 'INVALID_ID_NUMBER',
       message: '请输入 18 位身份证号码'
+    }
+  }
+  if (idCardFrontPath.length == 0 || idCardBackPath.length == 0) {
+    return {
+      ok: false,
+      code: 'MISSING_ID_CARD',
+      message: '请上传身份证正反面照片'
     }
   }
   return {

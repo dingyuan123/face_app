@@ -2,49 +2,52 @@
 	<view class="page">
 		<view class="chat-header">
 			<view class="header-button" @click="goBack">
-				<text class="header-icon">‹</text>
+				<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 			</view>
-			<image class="header-avatar" src="/static/following/avatar-linchuan.png" mode="aspectFill"></image>
+			<image class="header-avatar" :src="peerAvatar" mode="aspectFill"></image>
 			<view class="header-copy">
-				<text class="header-name">林晴</text>
+				<text class="header-name">{{ peerName }}</text>
 				<view class="header-status-row">
 					<view class="online-dot"></view>
-					<text class="header-status">在线 · 实名认证</text>
+					<text class="header-status">{{ orderStatus.length > 0 ? orderStatus : '订单会话' }}</text>
 				</view>
 			</view>
 			<view class="alert-button" @click="openAlert">
-				<text class="alert-icon">!</text>
+				<image class="ui-icon" src="/static/ui/icon-safety.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="alert-text">一键报警</text>
 			</view>
 		</view>
 
-		<view class="order-card">
+		<view v-if="orderNo.length > 0 || orderTitle.length > 0" class="order-card">
 			<view class="order-head">
-				<text class="order-icon">↗</text>
+				<image class="ui-icon" src="/static/ui/icon-order.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="order-title">订单信息</text>
 				<view class="order-status">
-					<text class="order-status-text">已确认</text>
+					<text class="order-status-text">{{ orderStatus.length > 0 ? orderStatus : '进行中' }}</text>
 				</view>
 			</view>
-			<text class="order-service">台球助教 · 新手体验</text>
-			<view class="order-info-row">
-				<text class="order-info-icon">◷</text>
-				<text class="order-info-text">今天 14:30-15:30</text>
+			<text class="order-service">{{ orderTitle.length > 0 ? orderTitle : '订单服务' }}</text>
+			<view v-if="orderTime.length > 0" class="order-info-row">
+				<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
+				<text class="order-info-text">{{ orderTime }}</text>
 			</view>
-			<view class="order-info-row">
-				<text class="order-info-icon">⌖</text>
-				<text class="order-info-text">泸州 · 江阳区星光台球俱乐部</text>
+			<view v-if="orderLocation.length > 0" class="order-info-row">
+				<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
+				<text class="order-info-text">{{ orderLocation }}</text>
 			</view>
 		</view>
 
-		<scroll-view class="chat-scroll" direction="vertical" :show-scrollbar="false">
+		<scroll-view class="chat-scroll" direction="vertical" :show-scrollbar="false" :scroll-into-view="scrollIntoViewId" :scroll-top="scrollTopValue" :scroll-with-animation="animateScroll">
 			<view class="chat-content">
+				<view v-if="hasMoreHistory" class="load-earlier" @click="loadHistory">
+					<text class="load-earlier-text">{{ loadingHistory ? '加载中...' : '查看更早消息' }}</text>
+				</view>
 				<view class="time-divider">
-					<text class="time-text">今天 14:02</text>
+					<text class="time-text">最近消息</text>
 				</view>
 
-				<view v-for="message in messages" :key="message.id" class="message-row" :class="message.isSelf ? 'message-row-self' : 'message-row-other'">
-					<image v-if="!message.isSelf" class="message-avatar" src="/static/following/avatar-linchuan.png" mode="aspectFill"></image>
+				<view v-for="message in messages" :key="message.id" :id="'msg-' + message.id" class="message-row" :class="message.isSelf ? 'message-row-self' : 'message-row-other'">
+					<image v-if="!message.isSelf" class="message-avatar" :src="peerAvatar" mode="aspectFill"></image>
 
 					<view class="message-main" :class="message.isSelf ? 'message-main-self' : ''">
 						<view v-if="message.type == 'text'" class="message-bubble" :class="message.isSelf ? 'bubble-self' : 'bubble-other'">
@@ -62,7 +65,7 @@
 						</view>
 
 						<view v-else class="location-bubble" @click="openLocation">
-							<text class="location-icon">⌖</text>
+							<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 							<text class="location-text">{{ message.content }}</text>
 						</view>
 
@@ -97,16 +100,16 @@
 
 			<view class="tool-row">
 				<view class="tool-button" @click="chooseImage">
-					<text class="tool-icon">▧</text>
+					<image class="tool-icon-image" src="/static/chat/icon-chat-image.png" mode="aspectFit"></image>
 				</view>
 				<view class="tool-button" @click="takePhoto">
-					<text class="tool-icon">◫</text>
+					<image class="tool-icon-image" src="/static/chat/icon-chat-camera.png" mode="aspectFit"></image>
 				</view>
 				<view class="tool-button" @click="recordVoice">
-					<text class="tool-icon">♩</text>
+					<image class="tool-icon-image" src="/static/chat/icon-chat-microphone.png" mode="aspectFit"></image>
 				</view>
 				<view class="tool-button" @click="sendLocation">
-					<text class="tool-icon">⌖</text>
+					<image class="tool-icon-image" src="/static/chat/icon-chat-location.png" mode="aspectFit"></image>
 				</view>
 				<view class="send-button" @click="sendMessage">
 					<text class="send-text">发送</text>
@@ -118,12 +121,462 @@
 </template>
 
 <script setup lang="uts">
-	import { getChatMessages } from '../../services/service-container.uts'
-	import type { ChatMessage } from '../../types/models.uts'
+	import {
+		connectChatSocket,
+		addChatSocketListener,
+		removeChatSocketListener,
+		getChatConversationByOrder,
+		getChatMessageHistory,
+		clearActiveChatConversation,
+		getChatCachedMessages,
+		getOrderDetailData,
+		markChatMessagesRead,
+		rememberChatConversation,
+		setActiveChatConversation,
+		subscribeChatConversation,
+		updateMessageBadge,
+		saveChatCachedMessages,
+		sendChatTextMessage,
+		sendChatImageMessage
+	} from '../../services/service-container.uts'
+	import type {
+		ChatConversationResult,
+		ChatMessage,
+		ChatMessageItem,
+		ChatMessageListResult,
+		ChatSendResult,
+		ChatSocketEvent,
+		OrderDetail,
+		OrderDetailLoadResult
+	} from '../../types/models.uts'
 
-	const messages = ref<ChatMessage[]>(getChatMessages())
+	const conversationId = ref('')
+	const orderNo = ref('')
+	const peerName = ref('订单会话')
+	const peerAvatar = ref('/static/following/avatar-linchuan.png')
+	const orderTitle = ref('')
+	const orderStatus = ref('')
+	const orderTime = ref('')
+	const orderLocation = ref('')
+	const canSend = ref(true)
+	const latestSequence = ref(0)
+	const oldestSequence = ref(0)
+	const hasMoreHistory = ref(false)
+	const loadingHistory = ref(false)
+	const sending = ref(false)
+	const scrollIntoViewId = ref('')
+	const scrollTopValue = ref(0)
+	const animateScroll = ref(false)
+	let pageDestroyed = false
+	let initialSyncStarted = false
+	let syncingLatest = false
+	let latestSyncTimer = 0
+
+	const items = ref<ChatMessageItem[]>([])
+	const messages = ref<ChatMessage[]>([])
 	const draft = ref('')
 	const quickPhrases = ['我已到达', '还有 5 分钟到', '发个位置']
+
+	function orderStatusLabel(status: string): string {
+		if (status == 'PENDING_PAYMENT') {
+			return '待支付'
+		}
+		if (status == 'PENDING_ACCEPTANCE' || status == 'PENDING_ACCEPT') {
+			return '待接单'
+		}
+		if (status == 'PENDING_FULFILLMENT' || status == 'PENDING_SERVICE') {
+			return '待履约'
+		}
+		if (status == 'IN_SERVICE') {
+			return '进行中'
+		}
+		if (status == 'PENDING_CONFIRM') {
+			return '待确认'
+		}
+		if (status == 'COMPLETED') {
+			return '已完成'
+		}
+		if (status == 'CANCELLED') {
+			return '已取消'
+		}
+		return ''
+	}
+
+	function messageTimeLabel(value: string): string {
+		if (value.length >= 16) {
+			return value.substring(11, 16)
+		}
+		return value
+	}
+
+	// 显式重建显示数组，避免响应式数组迭代在 Android 上出问题
+	// animate=false：瞬间到底（打开会话/加载历史），不产生可见滚动动作；
+	// animate=true：仅新消息到达时平滑跟随（微信式）。iOS 靠渲染后延时 + scroll-into-view/scroll-top 双保险。
+	function scrollToBottom(animate: boolean) {
+		if (messages.value.length == 0) {
+			return
+		}
+		animateScroll.value = animate
+		setTimeout(() => {
+			if (messages.value.length == 0) {
+				return
+			}
+			const last = messages.value[messages.value.length - 1]
+			// id 不能以数字开头，统一加 msg- 前缀
+			scrollIntoViewId.value = 'msg-' + last.id
+			// 兜底：scroll-into-view 在 iOS 偶发失效时用大数值 scroll-top 强制到底
+			scrollTopValue.value = scrollTopValue.value + 100000
+		}, animate ? 0 : 80)
+	}
+
+	function applyDisplayMessages() {
+		const rows: ChatMessage[] = []
+		for (let i = 0; i < items.value.length; i++) {
+			const item = items.value[i]
+			rows.push({
+				id: item.messageNo.length > 0 ? item.messageNo : item.clientMessageId,
+				type: item.messageType == 'IMAGE' ? 'image' : 'text',
+				content: item.revoked ? '消息已撤回' : item.content,
+				image: item.imageUrl,
+				time: messageTimeLabel(item.createdAt),
+				isSelf: item.isSelf,
+				read: false
+			})
+		}
+		messages.value = rows
+	}
+
+	function findItemIndex(messageNo: string, clientMessageId: string): number {
+		for (let i = 0; i < items.value.length; i++) {
+			const item = items.value[i]
+			if (messageNo.length > 0 && item.messageNo == messageNo) {
+				return i
+			}
+			if (clientMessageId.length > 0 && item.clientMessageId == clientMessageId) {
+				return i
+			}
+		}
+		return -1
+	}
+
+	function appendItem(item: ChatMessageItem) {
+		if (findItemIndex(item.messageNo, item.clientMessageId) >= 0) {
+			console.log('chat page message deduped', item.messageNo, item.clientMessageId)
+			return
+		}
+		console.log('chat page message appended', item.messageNo, item.sequence)
+		const next: ChatMessageItem[] = []
+		for (let i = 0; i < items.value.length; i++) {
+			next.push(items.value[i])
+		}
+		next.push(item)
+		items.value = next
+		if (item.sequence > latestSequence.value) {
+			latestSequence.value = item.sequence
+		}
+		applyDisplayMessages()
+		persistMessages()
+		// 新消息到达/发送后平滑跟随到底部
+		scrollToBottom(true)
+	}
+
+	function prependItems(older: ChatMessageItem[]) {
+		const wasEmpty = items.value.length == 0
+		const next: ChatMessageItem[] = []
+		for (let i = 0; i < older.length; i++) {
+			if (findItemIndex(older[i].messageNo, older[i].clientMessageId) < 0) {
+				next.push(older[i])
+			}
+		}
+		for (let i = 0; i < items.value.length; i++) {
+			next.push(items.value[i])
+		}
+		items.value = next
+		if (older.length > 0) {
+			oldestSequence.value = older[0].sequence
+			for (let i = 0; i < older.length; i++) {
+				if (older[i].sequence < oldestSequence.value) {
+					oldestSequence.value = older[i].sequence
+				}
+				if (older[i].sequence > latestSequence.value) {
+					latestSequence.value = older[i].sequence
+				}
+			}
+		}
+		applyDisplayMessages()
+		persistMessages()
+		if (wasEmpty) {
+			// 打开会话即停在最新消息：无动画瞬时到底，不出现可见滚动
+			scrollToBottom(false)
+		}
+	}
+
+	// 缓存优先：先渲染上次的消息实现秒开，再走增量刷新
+	function restoreFromCache(): boolean {
+		const cached = getChatCachedMessages(conversationId.value)
+		if (cached.length == 0) {
+			return false
+		}
+		const restored: ChatMessageItem[] = []
+		for (let i = 0; i < cached.length; i++) {
+			restored.push(cached[i])
+		}
+		items.value = restored
+		let maxSequence = restored[0].sequence
+		let minSequence = restored[0].sequence
+		for (let i = 0; i < restored.length; i++) {
+			if (restored[i].sequence > maxSequence) {
+				maxSequence = restored[i].sequence
+			}
+			if (restored[i].sequence < minSequence) {
+				minSequence = restored[i].sequence
+			}
+		}
+		latestSequence.value = maxSequence
+		oldestSequence.value = minSequence
+		applyDisplayMessages()
+		// 首帧渲染前就把滚动位置给到底部，打开即“本来就在”最新消息，
+		// 避免先渲染顶部再跳动产生的“加载中”观感；延时滚动仅作兜底
+		scrollTopValue.value = 99999
+		scrollToBottom(false)
+		return true
+	}
+
+	function persistMessages() {
+		saveChatCachedMessages(conversationId.value, items.value)
+	}
+
+	function loadHistory() {
+		if (conversationId.value.length == 0 || loadingHistory.value) {
+			return
+		}
+		loadingHistory.value = true
+		getChatMessageHistory(conversationId.value, oldestSequence.value, 0, 30).then((result: ChatMessageListResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			loadingHistory.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			prependItems(result.items)
+			hasMoreHistory.value = result.hasMore
+			// 最新序号只按“已加载进本地的消息”推进（prependItems 内部维护），
+			// 不采用服务端会话最新序号，否则会跳过尚未加载的消息
+			markRead()
+		})
+	}
+
+	function loadAfterLatest() {
+		if (conversationId.value.length == 0 || latestSequence.value == 0 || syncingLatest) {
+			return
+		}
+		syncingLatest = true
+		getChatMessageHistory(conversationId.value, 0, latestSequence.value, 50).then((result: ChatMessageListResult) => {
+			syncingLatest = false
+			if (pageDestroyed) {
+				return
+			}
+			if (!result.ok) {
+				return
+			}
+			for (let i = 0; i < result.items.length; i++) {
+				appendItem(result.items[i])
+			}
+			// 不采用 result.latestSequence：序号只随本地已加载消息推进（appendItem 维护），
+			// 否则“服务端最新但本地未加载”的消息会被永久跳过
+			markRead()
+		})
+	}
+
+	// 增量同步兜底：正常由 WebSocket 广播即时驱动；
+	// 定时/回到页面/广播帧异常时按本地已加载序号补齐，保证会话内容最终一致
+	function syncLatest() {
+		if (pageDestroyed || conversationId.value.length == 0) {
+			return
+		}
+		if (latestSequence.value > 0) {
+			loadAfterLatest()
+			return
+		}
+		if (!loadingHistory.value && items.value.length == 0) {
+			loadHistory()
+		}
+	}
+
+	function startLatestSyncTimer() {
+		stopLatestSyncTimer()
+		latestSyncTimer = setInterval(() => {
+			syncLatest()
+		}, 12000)
+	}
+
+	function stopLatestSyncTimer() {
+		if (latestSyncTimer != 0) {
+			clearInterval(latestSyncTimer)
+			latestSyncTimer = 0
+		}
+	}
+
+	function markRead() {
+		if (conversationId.value.length == 0) {
+			return
+		}
+		markChatMessagesRead(conversationId.value, latestSequence.value)
+		// 已读后同步刷新 TabBar 角标
+		updateMessageBadge()
+	}
+
+	function onSocketEvent(event: ChatSocketEvent) {
+		if (pageDestroyed) {
+			return
+		}
+		console.log('chat page socket event', event.kind, event.conversationId)
+		if (event.kind == 'socket.open') {
+			// 断线重连成功后按序补偿缺失消息
+			loadAfterLatest()
+			return
+		}
+		if (event.kind == 'subscription.confirmed') {
+			// 订阅确认后按 latest_sequence 补齐订阅与拉取历史之间的消息
+			loadAfterLatest()
+			return
+		}
+		if (event.item != null && event.conversationId == conversationId.value) {
+			appendItem(event.item)
+			markRead()
+			return
+		}
+		if (event.kind == 'message.created') {
+			// 广播帧缺 conversation_id 等异常时无法精确匹配：按增量拉取补偿
+			console.log('chat page message not matched', event.conversationId, conversationId.value)
+			if (event.conversationId.length == 0) {
+				syncLatest()
+			}
+		}
+	}
+
+	function loadOrderMeta() {
+		if (orderNo.value.length == 0) {
+			return
+		}
+		getOrderDetailData(orderNo.value).then((result: OrderDetailLoadResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			if (result.ok && result.order != null) {
+				const order: OrderDetail = result.order
+				orderTime.value = order.appointmentTime
+				orderLocation.value = order.locationName
+				if (orderTitle.value.length == 0) {
+					orderTitle.value = order.serviceTitle
+				}
+				if (orderStatus.value.length == 0) {
+					orderStatus.value = orderStatusLabel(order.statusCode)
+				}
+			}
+		})
+	}
+
+	let restoredFromCache = false
+
+	// 先订阅广播、再拉取历史/增量（有缓存只做增量），避免订阅与加载之间漏消息
+	function startConversationSync() {
+		if (conversationId.value.length == 0 || initialSyncStarted) {
+			return
+		}
+		initialSyncStarted = true
+		subscribeChatConversation(conversationId.value)
+		if (restoredFromCache) {
+			loadAfterLatest()
+		} else {
+			loadHistory()
+		}
+	}
+
+	onLoad((options) => {
+		if (options != null) {
+			const id = options['conversationId'] as string
+			const legacyId = options['threadId'] as string
+			const conversationValue = id != null && id.length > 0 ? decodeURIComponent(id) : (legacyId != null ? decodeURIComponent(legacyId) : '')
+			conversationId.value = conversationValue
+			const order = options['orderNo'] as string
+			orderNo.value = order != null ? decodeURIComponent(order) : ''
+			const peerNameValue = options['peerName'] as string
+			if (peerNameValue != null && peerNameValue.length > 0) {
+				peerName.value = decodeURIComponent(peerNameValue)
+			}
+			const peerAvatarValue = options['peerAvatar'] as string
+			if (peerAvatarValue != null && peerAvatarValue.length > 0) {
+				peerAvatar.value = decodeURIComponent(peerAvatarValue)
+			}
+		}
+		restoredFromCache = restoreFromCache()
+		addChatSocketListener(onSocketEvent)
+		// 标记当前正在浏览的会话：该会话新消息不弹横幅、不响铃
+		setActiveChatConversation(conversationId.value)
+		connectChatSocket()
+		if (orderNo.value.length > 0) {
+			// 会话 ID 已知时立即订阅+加载，不等订单会话查询，接口慢也不影响实时收消息
+			startConversationSync()
+			getChatConversationByOrder(orderNo.value).then((result: ChatConversationResult) => {
+				if (pageDestroyed) {
+					return
+				}
+				if (result.ok && result.conversation != null) {
+					const conversation = result.conversation
+					if (conversation.peerName.length > 0) {
+						peerName.value = conversation.peerName
+					}
+					if (conversation.peerAvatar.length > 0) {
+						peerAvatar.value = conversation.peerAvatar
+					}
+					orderTitle.value = conversation.serviceTitle
+					orderStatus.value = orderStatusLabel(conversation.orderStatus)
+					canSend.value = conversation.canSend
+					if (conversationId.value.length == 0) {
+						conversationId.value = conversation.conversationId
+						// 会话 ID 刚解析出来：先看缓存再决定加载方式
+						restoredFromCache = restoreFromCache()
+					}
+					rememberChatConversation(conversation)
+					setActiveChatConversation(conversationId.value)
+				}
+				loadOrderMeta()
+				startConversationSync()
+			})
+			return
+		}
+		startConversationSync()
+	})
+
+	onShow(() => {
+		// 回到会话页先补一次增量，再启动兜底定时同步
+		startLatestSyncTimer()
+		if (initialSyncStarted) {
+			syncLatest()
+		}
+	})
+
+	onHide(() => {
+		stopLatestSyncTimer()
+	})
+
+	onUnload(() => {
+		pageDestroyed = true
+		stopLatestSyncTimer()
+		// 离开会话前最后上报一次已读，兜住逐条已读上报的网络竞态，保证服务端未读状态跟上
+		if (conversationId.value.length > 0 && latestSequence.value > 0) {
+			markChatMessagesRead(conversationId.value, latestSequence.value)
+		}
+		removeChatSocketListener(onSocketEvent)
+		clearActiveChatConversation()
+	})
 
 	function onDraftInput(event: InputEvent) {
 		draft.value = event.detail.value
@@ -133,26 +586,99 @@
 		draft.value = phrase
 	}
 
+	function ensureCanSend(): boolean {
+		if (!canSend.value) {
+			uni.showToast({
+				title: '当前会话不可发送消息',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return false
+		}
+		return true
+	}
+
 	function sendMessage() {
+		if (!ensureCanSend() || sending.value) {
+			return
+		}
 		const content = draft.value.trim()
 		if (content.length == 0) {
 			return
 		}
-		const next: Array<ChatMessage> = []
-		for (let i = 0; i < messages.value.length; i++) {
-			next.push(messages.value[i])
+		if (conversationId.value.length == 0) {
+			uni.showToast({
+				title: '会话加载中，请稍后重试',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
 		}
-		next.push({
-			id: 'chat-local-' + Date.now().toString(),
-			type: 'text',
-			content: content,
-			image: '',
-			time: '刚刚',
-			isSelf: true,
-			read: false
+		sending.value = true
+		sendChatTextMessage(conversationId.value, content).then((result: ChatSendResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			sending.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			if (result.item != null) {
+				appendItem(result.item)
+			}
+			draft.value = ''
+			markRead()
 		})
-		messages.value = next
-		draft.value = ''
+	}
+
+	function chooseImage() {
+		if (!ensureCanSend()) {
+			return
+		}
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				const paths = result.tempFilePaths
+				if (paths.length == 0) {
+					return
+				}
+				sendImage(paths[0])
+			}
+		})
+	}
+
+	function sendImage(filePath: string) {
+		if (conversationId.value.length == 0 || sending.value) {
+			return
+		}
+		sending.value = true
+		uni.showLoading({
+			title: '图片发送中'
+		})
+		sendChatImageMessage(conversationId.value, filePath).then((result: ChatSendResult) => {
+			uni.hideLoading()
+			if (pageDestroyed) {
+				return
+			}
+			sending.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			if (result.item != null) {
+				appendItem(result.item)
+			}
+			markRead()
+		})
 	}
 
 	function goBack() {
@@ -185,14 +711,6 @@
 	function openLocation() {
 		uni.showToast({
 			title: '地图查看将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
-	}
-
-	function chooseImage() {
-		uni.showToast({
-			title: '图片发送将在后续阶段接入',
 			position: 'bottom',
 			icon: 'none'
 		})
@@ -379,6 +897,17 @@
 
 	.chat-content {
 		padding: 20rpx 28rpx 24rpx;
+	}
+
+	.load-earlier {
+		align-items: center;
+		justify-content: center;
+		padding: 12rpx 0;
+	}
+
+	.load-earlier-text {
+		font-size: 22rpx;
+		color: #B0846F;
 	}
 
 	.time-divider {
@@ -573,6 +1102,11 @@
 	.tool-icon {
 		font-size: 38rpx;
 		color: #253047;
+	}
+
+	.tool-icon-image {
+		width: 48rpx;
+		height: 48rpx;
 	}
 
 	.send-button {

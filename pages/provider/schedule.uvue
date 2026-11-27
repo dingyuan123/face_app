@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">排期管理</text>
 					<view class="nav-placeholder"></view>
@@ -50,11 +50,11 @@
 				<view v-if="viewMode == '月历'" class="calendar-card">
 					<view class="calendar-head">
 						<view class="month-button" @click="changeMonth(-1)">
-							<text class="month-arrow">‹</text>
+							<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 						</view>
 						<text class="month-title">{{ monthLabel }}</text>
 						<view class="month-button" @click="changeMonth(1)">
-							<text class="month-arrow">›</text>
+							<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 						</view>
 					</view>
 
@@ -78,7 +78,7 @@
 							v-for="day in calendarDays"
 							:key="day.id"
 							class="calendar-day"
-							:class="day.id == selectedDate ? 'calendar-day-selected' : day.isRest ? 'calendar-day-rest' : ''"
+							:class="calendarDayClass(day)"
 							@click="selectDate(day)"
 						>
 							<text class="calendar-day-label" :class="day.id == selectedDate ? 'calendar-day-label-selected' : ''">{{ day.dayLabel }}</text>
@@ -124,7 +124,7 @@
 							<text class="section-title">{{ selectedDayLabel }}</text>
 							<text class="section-subtitle">{{ selectedDayWeekday }} · 点击时段切换可约状态</text>
 						</view>
-						<view class="day-status-pill" :class="selectedDayStatus == '休息' ? 'day-status-rest' : selectedDayStatus == '已约满' ? 'day-status-full' : 'day-status-open'">
+						<view class="day-status-pill" :class="selectedDayStatus == '休息' || selectedDayStatus == '不可约' ? 'day-status-rest' : selectedDayStatus == '已约满' ? 'day-status-full' : 'day-status-open'">
 							<text class="day-status-text">{{ selectedDayStatus }}</text>
 						</view>
 					</view>
@@ -135,7 +135,7 @@
 							v-for="slot in morningSlots"
 							:key="slot.id"
 							class="slot-item"
-							:class="slotStatusClass(slot.status)"
+							:class="slotItemClass(slot)"
 							@click="toggleSlot(slot)"
 						>
 							<text class="slot-time">{{ slot.time }}</text>
@@ -149,7 +149,7 @@
 							v-for="slot in afternoonSlots"
 							:key="slot.id"
 							class="slot-item"
-							:class="slotStatusClass(slot.status)"
+							:class="slotItemClass(slot)"
 							@click="toggleSlot(slot)"
 						>
 							<text class="slot-time">{{ slot.time }}</text>
@@ -163,7 +163,7 @@
 							v-for="slot in eveningSlots"
 							:key="slot.id"
 							class="slot-item"
-							:class="slotStatusClass(slot.status)"
+							:class="slotItemClass(slot)"
 							@click="toggleSlot(slot)"
 						>
 							<text class="slot-time">{{ slot.time }}</text>
@@ -172,11 +172,11 @@
 					</view>
 				</view>
 
-				<view class="day-actions">
-					<view class="day-action-button day-action-muted" @click="setDayMode('rest')">
+				<view class="day-actions" :class="selectedDayIsPast ? 'day-actions-disabled' : ''">
+					<view class="day-action-button day-action-muted" @click="setDayMode('REST')">
 						<text class="day-action-text">设为休息</text>
 					</view>
-					<view class="day-action-button day-action-brand" @click="setDayMode('available')">
+					<view class="day-action-button day-action-brand" @click="setDayMode('AVAILABLE')">
 						<text class="day-action-text day-action-text-brand">恢复可约</text>
 					</view>
 				</view>
@@ -229,7 +229,7 @@
 				<text class="batch-button-text">批量设置</text>
 			</view>
 			<view class="save-button" @click="saveSchedule">
-				<text class="save-button-text">保存排期</text>
+				<text class="save-button-text">刷新排期</text>
 			</view>
 		</view>
 	</view>
@@ -237,27 +237,30 @@
 
 <script setup lang="uts">
 	import {
-		applyProviderScheduleBatch,
-		getProviderScheduleMonth,
-		getProviderScheduleSnapshot,
-		getProviderScheduleSlots,
-		getProviderScheduleWeek,
-		saveProviderSchedule,
-		setProviderScheduleDayMode,
-		toggleProviderScheduleSlot
+		bulkUpdateProviderSchedule,
+		getProviderScheduleCalendar,
+		getProviderScheduleDay,
+		updateProviderScheduleSlotStatus
 	} from '../../services/service-container.uts'
-	import type { ProviderScheduleDay, ProviderScheduleSlot } from '../../types/models.uts'
+	import type {
+		ProviderScheduleBulkResult,
+		ProviderScheduleCalendarResult,
+		ProviderScheduleDay,
+		ProviderScheduleDayResult,
+		ProviderScheduleSlot,
+		ProviderScheduleSlotResult
+	} from '../../types/models.uts'
 
 	const viewMode = ref('月历')
 	const currentYear = ref(2026)
 	const currentMonth = ref(10)
 	const monthLabel = ref('2026年10月')
 	const currentMonthPrefix = ref('2026-10')
-	const calendarBlankCount = ref(4)
+	const calendarBlankCount = ref(0)
 	const showBatch = ref(false)
 	const batchScope = ref('weekday')
 	const batchMode = ref('available')
-	const calendarDays = ref<ProviderScheduleDay[]>(getProviderScheduleMonth(2026, 10))
+	const calendarDays = ref<ProviderScheduleDay[]>([])
 	const selectedDate = ref('2026-10-27')
 	const selectedDayLabel = ref('10月27日')
 	const selectedDayWeekday = ref('周二')
@@ -268,60 +271,74 @@
 	const availableCount = ref(0)
 	const bookedCount = ref(0)
 	const restDayCount = ref(0)
+	const scheduleVersion = ref(0)
+	const loading = ref(false)
+	const actionBusy = ref(false)
+	const errorText = ref('')
+	const today = ref('')
+	const selectedDayIsPast = ref(false)
 
-	function refreshSlots() {
-		const source = getProviderScheduleSlots(selectedDate.value)
-		const morning: Array<ProviderScheduleSlot> = []
-		const afternoon: Array<ProviderScheduleSlot> = []
-		const evening: Array<ProviderScheduleSlot> = []
-		for (let i = 0; i < source.length; i++) {
-			if (source[i].period == '上午') {
-				morning.push(source[i])
-			} else if (source[i].period == '下午') {
-				afternoon.push(source[i])
-			} else {
-				evening.push(source[i])
-			}
-		}
-		morningSlots.value = morning
-		afternoonSlots.value = afternoon
-		eveningSlots.value = evening
-
-		let available = 0
-		let booked = 0
-		for (let i = 0; i < source.length; i++) {
-			if (source[i].status == '可约') {
-				available++
-			} else if (source[i].status == '已预约') {
-				booked++
-			}
-		}
-		selectedDayStatus.value = available == 0 && booked == 0 ? '休息' : available == 0 ? '已约满' : booked > 0 || available < source.length ? '部分可约' : '可约'
+	function pad(value: number): string {
+		return value < 10 ? '0' + value.toString() : value.toString()
 	}
 
-	function refreshStats() {
-		const snapshot = getProviderScheduleSnapshot()
-		let available = 0
-		let booked = 0
-		let rest = 0
-		for (let i = 0; i < snapshot.slots.length; i++) {
-			if (snapshot.slots[i].date.indexOf(currentMonthPrefix.value) != 0) {
-				continue
-			}
-			if (snapshot.slots[i].status == '可约') {
-				available++
-			} else if (snapshot.slots[i].status == '已预约') {
-				booked++
-			}
+	function dateString(year: number, month: number, day: number): string {
+		return year.toString() + '-' + pad(month) + '-' + pad(day)
+	}
+
+	function todayString(): string {
+		const now = new Date()
+		return dateString(now.getFullYear(), now.getMonth() + 1, now.getDate())
+	}
+
+	function isPastDate(date: string): boolean {
+		return date < today.value
+	}
+
+	function isPastSlot(slot: ProviderScheduleSlot): boolean {
+		if (slot.date < today.value) {
+			return true
 		}
-		for (let i = 0; i < snapshot.days.length; i++) {
-			if (snapshot.days[i].date.indexOf(currentMonthPrefix.value) == 0 && snapshot.days[i].isRest) {
-				rest++
-			}
+		if (slot.date > today.value || slot.startAt.length == 0) {
+			return false
 		}
-		availableCount.value = available
-		bookedCount.value = booked
-		restDayCount.value = rest
+		return new Date(slot.startAt).getTime() <= Date.now()
+	}
+
+	function calendarDayClass(day: ProviderScheduleDay): string {
+		if (day.id == selectedDate.value) {
+			return 'calendar-day-selected'
+		}
+		if (isPastDate(day.date)) {
+			return 'calendar-day-disabled'
+		}
+		if (day.isRest) {
+			return 'calendar-day-rest'
+		}
+		return ''
+	}
+
+	function currentTimeLabel(): string {
+		const now = new Date()
+		return pad(now.getHours()) + ':' + pad(now.getMinutes())
+	}
+
+	function monthLastDay(year: number, month: number): number {
+		return new Date(year, month, 0).getDate()
+	}
+
+	function nextDateLabel(date: string): string {
+		const value = new Date(date + 'T00:00:00')
+		return dateString(value.getFullYear(), value.getMonth() + 1, value.getDate() + 1)
+	}
+
+	function dayLabelText(date: string): string {
+		if (date.length < 10) {
+			return date
+		}
+		const month = Number(date.substring(5, 7))
+		const day = Number(date.substring(8, 10))
+		return month.toString() + '月' + day.toString() + '日'
 	}
 
 	function leadingBlankCount(firstDay: ProviderScheduleDay): number {
@@ -346,28 +363,89 @@
 		return 6
 	}
 
-	function refreshCalendar() {
-		if (viewMode.value == '周历') {
-			calendarDays.value = getProviderScheduleWeek(selectedDate.value)
-			return
+	function splitSlots(source: ProviderScheduleSlot[]) {
+		const morning: ProviderScheduleSlot[] = []
+		const afternoon: ProviderScheduleSlot[] = []
+		const evening: ProviderScheduleSlot[] = []
+		for (let i = 0; i < source.length; i++) {
+			if (source[i].period == '上午') {
+				morning.push(source[i])
+			} else if (source[i].period == '下午') {
+				afternoon.push(source[i])
+			} else {
+				evening.push(source[i])
+			}
 		}
-		calendarDays.value = getProviderScheduleMonth(currentYear.value, currentMonth.value)
-		if (calendarDays.value.length > 0) {
-			calendarBlankCount.value = leadingBlankCount(calendarDays.value[0])
-		}
+		morningSlots.value = morning
+		afternoonSlots.value = afternoon
+		eveningSlots.value = evening
+	}
+
+	function refreshCalendar(): Promise<ProviderScheduleCalendarResult> {
+		const apiView = viewMode.value == '周历' ? 'WEEK' : 'MONTH'
+		return getProviderScheduleCalendar(apiView, selectedDate.value, '', '').then((result: ProviderScheduleCalendarResult) => {
+			if (!result.ok) {
+				errorText.value = result.message
+				return result
+			}
+			errorText.value = ''
+			scheduleVersion.value = result.scheduleVersion
+			calendarDays.value = result.days
+			availableCount.value = result.availableCount
+			bookedCount.value = result.bookedCount
+			restDayCount.value = result.restDayCount
+			if (result.days.length > 0 && viewMode.value == '月历') {
+				calendarBlankCount.value = leadingBlankCount(result.days[0])
+			} else {
+				calendarBlankCount.value = 0
+			}
+			return result
+		})
+	}
+
+	function refreshSelectedDay(): Promise<ProviderScheduleDayResult> {
+		return getProviderScheduleDay(selectedDate.value).then((result: ProviderScheduleDayResult) => {
+			if (!result.ok || result.day == null) {
+				errorText.value = result.message
+				return result
+			}
+			errorText.value = ''
+			scheduleVersion.value = result.scheduleVersion
+			selectedDayLabel.value = dayLabelText(result.day.date)
+			selectedDayWeekday.value = result.day.weekday
+			selectedDayStatus.value = result.day.status
+			selectedDayIsPast.value = isPastDate(result.day.date)
+			splitSlots(result.slots)
+			return result
+		})
 	}
 
 	function refreshPage() {
-		refreshCalendar()
-		refreshSlots()
-		refreshStats()
+		loading.value = true
+		refreshCalendar().then(() => {
+			refreshSelectedDay().then(() => {
+				loading.value = false
+			})
+		})
 	}
 
+	function initializeDate() {
+		const todayValue = todayString()
+		today.value = todayValue
+		currentYear.value = Number(todayValue.substring(0, 4))
+		currentMonth.value = Number(todayValue.substring(5, 7))
+		selectedDate.value = todayValue
+		monthLabel.value = currentYear.value.toString() + '年' + currentMonth.value.toString() + '月'
+		currentMonthPrefix.value = todayValue.substring(0, 7)
+		selectedDayLabel.value = dayLabelText(todayValue)
+	}
+
+	initializeDate()
 	refreshPage()
 
 	function changeViewMode(mode: string) {
 		viewMode.value = mode
-		refreshCalendar()
+		refreshPage()
 	}
 
 	function changeMonth(offset: number) {
@@ -380,25 +458,37 @@
 			year++
 			month = 1
 		}
+		if (year < Number(today.value.substring(0, 4)) || (year == Number(today.value.substring(0, 4)) && month < Number(today.value.substring(5, 7)))) {
+			uni.showToast({
+				title: '不能查看过去的排期',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
 		currentYear.value = year
 		currentMonth.value = month
 		monthLabel.value = year.toString() + '年' + month.toString() + '月'
-		currentMonthPrefix.value = year.toString() + '-' + (month < 10 ? '0' + month.toString() : month.toString())
-		const nextDays = getProviderScheduleMonth(year, month)
-		if (nextDays.length > 0) {
-			const firstDay = nextDays[0]
-			selectedDate.value = firstDay.id
-			selectedDayLabel.value = month.toString() + '月' + firstDay.dayLabel + '日'
-			selectedDayWeekday.value = firstDay.weekday
-		}
+		currentMonthPrefix.value = year.toString() + '-' + pad(month)
+		selectedDate.value = dateString(year, month, 1)
+		selectedDayLabel.value = dayLabelText(selectedDate.value)
 		refreshPage()
 	}
 
 	function selectDate(day: ProviderScheduleDay) {
-		selectedDate.value = day.id
-		selectedDayLabel.value = '10月' + day.dayLabel + '日'
+		if (isPastDate(day.date)) {
+			uni.showToast({
+				title: '过去的日期不能操作',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		selectedDate.value = day.date
+		selectedDayLabel.value = dayLabelText(day.date)
 		selectedDayWeekday.value = day.weekday
-		refreshSlots()
+		selectedDayStatus.value = day.status
+		refreshSelectedDay()
 	}
 
 	function dayStatusClass(status: string): string {
@@ -410,6 +500,9 @@
 		}
 		if (status == '部分可约') {
 			return 'day-dot-partial'
+		}
+		if (status == '不可约') {
+			return 'day-dot-rest'
 		}
 		return 'day-dot-open'
 	}
@@ -424,46 +517,183 @@
 		return 'slot-available'
 	}
 
+	function slotItemClass(slot: ProviderScheduleSlot): string {
+		const statusClass = slotStatusClass(slot.status)
+		return isPastSlot(slot) ? statusClass + ' slot-disabled' : statusClass
+	}
+
 	function toggleSlot(slot: ProviderScheduleSlot) {
-		const result = toggleProviderScheduleSlot(slot.id)
-		refreshPage()
-		uni.showToast({
-			title: result.message,
-			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+		if (actionBusy.value) {
+			return
+		}
+		if (selectedDayIsPast.value || isPastSlot(slot)) {
+			uni.showToast({
+				title: '过去的时段不能修改',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (slot.statusCode == 'LOCKED' || slot.statusCode == 'BOOKED') {
+			uni.showToast({
+				title: '已预约或已锁定时段不能修改',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		const nextStatus = slot.statusCode == 'OPEN' ? 'CLOSED' : 'OPEN'
+		actionBusy.value = true
+		updateProviderScheduleSlotStatus(slot.id, nextStatus, slot.version).then((result: ProviderScheduleSlotResult) => {
+			actionBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			scheduleVersion.value = result.scheduleVersion
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
+			refreshPage()
 		})
 	}
 
+	function bulkMessage(result: ProviderScheduleBulkResult): string {
+		if (result.failedCount > 0) {
+			return '批量更新完成，失败 ' + result.failedCount.toString() + ' 个时段'
+		}
+		if (result.skippedLockedCount > 0 || result.skippedBookedCount > 0) {
+			return '批量更新完成，已保护预约时段'
+		}
+		return result.message
+	}
+
 	function setDayMode(mode: string) {
-		const result = setProviderScheduleDayMode(selectedDate.value, mode)
-		refreshPage()
-		uni.showToast({
-			title: result.message,
-			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+		if (actionBusy.value || scheduleVersion.value < 1) {
+			return
+		}
+		if (selectedDayIsPast.value) {
+			uni.showToast({
+				title: '过去的日期不能设置排期',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		const startTime = selectedDate.value == today.value ? currentTimeLabel() : ''
+		const endTime = selectedDate.value == today.value ? '23:59' : ''
+		actionBusy.value = true
+		bulkUpdateProviderSchedule(selectedDate.value, selectedDate.value, 'ALL', mode, scheduleVersion.value, startTime, endTime).then((result: ProviderScheduleBulkResult) => {
+			actionBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			scheduleVersion.value = result.scheduleVersion
+			uni.showToast({
+				title: bulkMessage(result),
+				position: 'bottom',
+				icon: result.failedCount > 0 ? 'none' : 'success'
+			})
+			refreshPage()
 		})
 	}
 
 	function applyBatch() {
-		const result = applyProviderScheduleBatch(currentYear.value, currentMonth.value, batchScope.value, batchMode.value)
-		showBatch.value = false
-		refreshPage()
-		uni.showToast({
-			title: result.message,
-			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+		if (actionBusy.value || scheduleVersion.value < 1) {
+			return
+		}
+		const monthFrom = currentMonthPrefix.value + '-01'
+		const dateTo = currentMonthPrefix.value + '-' + pad(monthLastDay(currentYear.value, currentMonth.value))
+		const dateFrom = monthFrom < today.value ? today.value : monthFrom
+		const scope = batchScope.value == 'weekend' ? 'WEEKEND' : batchScope.value == 'all' ? 'ALL' : 'WEEKDAY'
+		const action = batchMode.value == 'rest' ? 'REST' : 'AVAILABLE'
+		actionBusy.value = true
+		if (dateFrom > dateTo) {
+			actionBusy.value = false
+			showBatch.value = false
+			uni.showToast({
+				title: '本月没有可设置的未来日期',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (dateFrom == today.value && dateTo > today.value) {
+			bulkUpdateProviderSchedule(today.value, today.value, 'ALL', action, scheduleVersion.value, currentTimeLabel(), '23:59').then((todayResult: ProviderScheduleBulkResult) => {
+				if (!todayResult.ok) {
+					actionBusy.value = false
+					showBatch.value = false
+					uni.showToast({
+						title: todayResult.message,
+						position: 'bottom',
+						icon: 'none'
+					})
+					return
+				}
+				bulkUpdateProviderSchedule(nextDateLabel(today.value), dateTo, scope, action, todayResult.scheduleVersion).then((result: ProviderScheduleBulkResult) => {
+					actionBusy.value = false
+					showBatch.value = false
+					if (!result.ok) {
+						uni.showToast({
+							title: result.message,
+							position: 'bottom',
+							icon: 'none'
+						})
+						return
+					}
+					scheduleVersion.value = result.scheduleVersion
+					uni.showToast({
+						title: bulkMessage(result),
+						position: 'bottom',
+						icon: result.failedCount > 0 ? 'none' : 'success'
+					})
+					refreshPage()
+				})
+			})
+			return
+		}
+		const startTime = dateFrom == today.value ? currentTimeLabel() : ''
+		const endTime = dateFrom == today.value ? '23:59' : ''
+		bulkUpdateProviderSchedule(dateFrom, dateTo, scope, action, scheduleVersion.value, startTime, endTime).then((result: ProviderScheduleBulkResult) => {
+			actionBusy.value = false
+			showBatch.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			scheduleVersion.value = result.scheduleVersion
+			uni.showToast({
+				title: bulkMessage(result),
+				position: 'bottom',
+				icon: result.failedCount > 0 ? 'none' : 'success'
+			})
+			refreshPage()
 		})
 	}
 
 	function saveSchedule() {
-		const result = saveProviderSchedule()
+		refreshPage()
 		uni.showToast({
-			title: result.message,
+			title: '排期已即时保存',
 			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+			icon: 'success'
 		})
 	}
-
 
 	function goBack() {
 		uni.navigateBack({
@@ -713,6 +943,14 @@
 		background-color: #F5F1EE;
 	}
 
+	.calendar-day-disabled {
+		background-color: #F5F1EE;
+	}
+
+	.slot-disabled {
+		opacity: 0.45;
+	}
+
 	.calendar-day-label {
 		font-size: 25rpx;
 		color: #253047;
@@ -883,15 +1121,17 @@
 	.slot-grid {
 		flex-direction: row;
 		flex-wrap: wrap;
+		justify-content: space-between;
+		padding: 0 10rpx;
 		margin-top: 12rpx;
 	}
 
 	.slot-item {
-		width: 210rpx;
+		width: 200rpx;
 		height: 82rpx;
 		align-items: center;
 		justify-content: center;
-		margin: 0 12rpx 12rpx 0;
+		margin: 0 0 12rpx;
 		border-radius: 18rpx;
 	}
 
@@ -926,6 +1166,10 @@
 	.batch-actions {
 		flex-direction: row;
 		margin: 18rpx 32rpx 0;
+	}
+
+	.day-actions-disabled {
+		opacity: 0.45;
 	}
 
 	.day-action-button {

@@ -1,18 +1,36 @@
 <script setup lang="uts">
+	import { captureReferralLaunchOptions, connectChatSocket, initMessageNotifier, setAppForeground, updateMessageBadge } from './services/service-container.uts'
+	import { sessionState } from './state/session-state.uts'
+
 	// #ifdef APP-ANDROID || APP-HARMONY
 	let firstBackTime = 0
 	// #endif
 
-	onLaunch(() => {
+	onLaunch((options) => {
 		console.log('App Launch')
+		// 深链/分享链接参数里的邀请归因
+		captureReferralLaunchOptions(options)
+		// 消息提醒：全局监听新消息（角标/提示音/横幅）
+		initMessageNotifier()
+		if (sessionState.loggedIn) {
+			connectChatSocket()
+			updateMessageBadge()
+		}
 	})
 
-	onAppShow(() => {
+	onAppShow((options) => {
 		console.log('App Show')
+		setAppForeground(true)
+		captureReferralLaunchOptions(options)
+		if (sessionState.loggedIn) {
+			connectChatSocket()
+			updateMessageBadge()
+		}
 	})
 
 	onAppHide(() => {
 		console.log('App Hide')
+		setAppForeground(false)
 	})
 
 	// #ifdef APP-ANDROID || APP-HARMONY

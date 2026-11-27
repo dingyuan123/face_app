@@ -3,7 +3,7 @@
 		<view class="page-head">
 			<text class="page-title">动态</text>
 			<view class="search-box" @click="showSearchTip">
-				<text class="search-icon">⌕</text>
+				<image class="ui-icon" src="/static/ui/icon-search.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="search-placeholder">搜索服务者和动态</text>
 			</view>
 		</view>
@@ -15,7 +15,7 @@
 			@change="changeTab"
 		></segment-tabs>
 
-		<scroll-view class="content-scroll" direction="vertical" :show-scrollbar="false">
+		<scroll-view class="content-scroll" direction="vertical" :show-scrollbar="false" @scrolltolower="loadMore">
 			<view class="content">
 				<view v-if="selectedTab == '关注' && !sessionState.loggedIn" class="login-gate">
 					<view class="gate-icon">◎</view>
@@ -24,25 +24,36 @@
 					<facetof-button label="登录 / 注册" tone="gradient" @press="loginForFollowing"></facetof-button>
 				</view>
 
-				<view v-else-if="leftPosts.length == 0 && rightPosts.length == 0" class="empty-state">
+				<view v-else-if="loading && !hasPosts" class="empty-state">
+					<text class="empty-title">动态加载中</text>
+					<text class="empty-desc">正在获取最新动态</text>
+				</view>
+
+				<view v-else-if="!hasPosts" class="empty-state">
 					<text class="empty-title">暂时没有动态</text>
-					<text class="empty-desc">稍后再来看看吧</text>
+					<text class="empty-desc">{{ errorText.length > 0 ? errorText : '稍后再来看看吧' }}</text>
 				</view>
 
 				<view v-else class="waterfall">
 					<view class="waterfall-column">
 						<view v-for="post in leftPosts" :key="post.id" class="moment-card" @click="openMoment(post.id)">
 							<image class="moment-cover" :src="post.coverImage" mode="aspectFill"></image>
+							<view v-if="post.videoUrl.length > 0" class="video-badge">
+								<text class="video-badge-text">▶ 视频</text>
+							</view>
 							<view class="moment-body">
 								<text class="moment-title">{{ post.title }}</text>
 								<view class="moment-footer">
 									<view class="provider">
-										<image class="provider-avatar" :src="post.avatar" mode="aspectFill"></image>
+										<image v-if="post.avatar.length > 0" class="provider-avatar" :src="post.avatar" mode="aspectFill"></image>
+										<view v-else class="provider-avatar fallback-avatar">
+											<text class="fallback-avatar-text">{{ providerInitial(post.providerName) }}</text>
+										</view>
 										<text class="provider-name">{{ post.providerName }}</text>
-										<text v-if="post.verified" class="verified-dot">✓</text>
+										<image v-if="post.verified" class="ui-icon verified-dot" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 									</view>
 									<view class="like-button" @click.stop="likePost(post)">
-										<text class="like-icon">♡</text>
+										<image class="like-icon-image" :src="post.liked ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
 										<text class="like-count">{{ post.likeCount }}</text>
 									</view>
 								</view>
@@ -53,22 +64,35 @@
 					<view class="waterfall-column right-column">
 						<view v-for="post in rightPosts" :key="post.id" class="moment-card" @click="openMoment(post.id)">
 							<image class="moment-cover tall-cover" :src="post.coverImage" mode="aspectFill"></image>
+							<view v-if="post.videoUrl.length > 0" class="video-badge">
+								<text class="video-badge-text">▶ 视频</text>
+							</view>
 							<view class="moment-body">
 								<text class="moment-title">{{ post.title }}</text>
 								<view class="moment-footer">
 									<view class="provider">
-										<image class="provider-avatar" :src="post.avatar" mode="aspectFill"></image>
+										<image v-if="post.avatar.length > 0" class="provider-avatar" :src="post.avatar" mode="aspectFill"></image>
+										<view v-else class="provider-avatar fallback-avatar">
+											<text class="fallback-avatar-text">{{ providerInitial(post.providerName) }}</text>
+										</view>
 										<text class="provider-name">{{ post.providerName }}</text>
-										<text v-if="post.verified" class="verified-dot">✓</text>
+										<image v-if="post.verified" class="ui-icon verified-dot" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 									</view>
 									<view class="like-button" @click.stop="likePost(post)">
-										<text class="like-icon">♡</text>
+										<image class="like-icon-image" :src="post.liked ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
 										<text class="like-count">{{ post.likeCount }}</text>
 									</view>
 								</view>
 							</view>
 						</view>
 					</view>
+				</view>
+
+				<view v-if="loadingMore" class="load-more-state">
+					<text class="load-more-text">正在加载更多动态</text>
+				</view>
+				<view v-else-if="hasPosts && !hasMore" class="load-more-state">
+					<text class="load-more-text">已经到底了</text>
 				</view>
 
 				<view class="bottom-space"></view>
@@ -81,33 +105,122 @@
 <script setup lang="uts">
 	import FacetofButton from '../../components/facetof-button.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-		import { getMomentsFeed } from '../../services/service-container.uts'
-	import type { MomentsPost } from '../../types/models.uts'
+	import { getPublicMomentsPage, setMomentLiked } from '../../services/service-container.uts'
+	import type { MomentLikeResult, PublicMomentDetail, PublicMomentPageResult } from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
-	import { MOMENTS_ROUTE, openLogin } from '../../router/route-guard.uts'
+	import { MOMENTS_ROUTE, openLogin, requireAccount } from '../../router/route-guard.uts'
 
 	const tabs = ['推荐', '关注', '附近']
 	const selectedTab = ref('推荐')
-	const leftPosts = ref<MomentsPost[]>([])
-	const rightPosts = ref<MomentsPost[]>([])
+	const leftPosts = ref<PublicMomentDetail[]>([])
+	const rightPosts = ref<PublicMomentDetail[]>([])
+	const loading = ref(false)
+	const loadingMore = ref(false)
+	const hasPosts = ref(false)
+	const hasMore = ref(false)
+	const nextCursor = ref('')
+	const loadedCount = ref(0)
+	const errorText = ref('')
 
-	function refreshPosts() {
-		const posts = getMomentsFeed(selectedTab.value)
-		const left: Array<MomentsPost> = []
-		const right: Array<MomentsPost> = []
-		for (let i = 0; i < posts.length; i++) {
-			if (i % 2 == 0) {
-				left.push(posts[i])
+	function tabCode(tab: string): string {
+		if (tab == '关注') {
+			return 'FOLLOWING'
+		}
+		if (tab == '附近') {
+			return 'NEARBY'
+		}
+		return 'RECOMMENDED'
+	}
+
+	function providerInitial(name: string): string {
+		if (name.length == 0) {
+			return '见'
+		}
+		return name.substring(0, 1)
+	}
+
+	function resetPosts() {
+		leftPosts.value = []
+		rightPosts.value = []
+		hasPosts.value = false
+		loadedCount.value = 0
+		nextCursor.value = ''
+		hasMore.value = false
+	}
+
+	function appendPosts(items: PublicMomentDetail[]) {
+		const left: PublicMomentDetail[] = []
+		const right: PublicMomentDetail[] = []
+		for (let i = 0; i < leftPosts.value.length; i++) {
+			left.push(leftPosts.value[i])
+		}
+		for (let i = 0; i < rightPosts.value.length; i++) {
+			right.push(rightPosts.value[i])
+		}
+		let count = loadedCount.value
+		for (let i = 0; i < items.length; i++) {
+			if (count % 2 == 0) {
+				left.push(items[i])
 			} else {
-				right.push(posts[i])
+				right.push(items[i])
 			}
+			count = count + 1
 		}
 		leftPosts.value = left
 		rightPosts.value = right
+		loadedCount.value = count
+		hasPosts.value = leftPosts.value.length > 0 || rightPosts.value.length > 0
+	}
+
+	function refreshPosts() {
+		if (selectedTab.value == '关注' && !sessionState.loggedIn) {
+			resetPosts()
+			loading.value = false
+			errorText.value = ''
+			return
+		}
+		loading.value = true
+		errorText.value = ''
+		resetPosts()
+		getPublicMomentsPage(tabCode(selectedTab.value), '', 20, '', '', '').then((result: PublicMomentPageResult) => {
+			loading.value = false
+			if (!result.ok) {
+				errorText.value = result.message
+				return
+			}
+			appendPosts(result.items)
+			nextCursor.value = result.nextCursor
+			hasMore.value = result.hasMore
+		})
+	}
+
+	function loadMore() {
+		if (loading.value || loadingMore.value || !hasMore.value || nextCursor.value.length == 0) {
+			return
+		}
+		loadingMore.value = true
+		getPublicMomentsPage(tabCode(selectedTab.value), nextCursor.value, 20, '', '', '').then((result: PublicMomentPageResult) => {
+			loadingMore.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			appendPosts(result.items)
+			nextCursor.value = result.nextCursor
+			hasMore.value = result.hasMore
+		})
 	}
 
 	onShow(() => {
 		refreshPosts()
+	})
+
+	onReachBottom(() => {
+		loadMore()
 	})
 
 	function changeTab(tab: string) {
@@ -127,17 +240,73 @@
 
 	function openMoment(id: string) {
 		uni.navigateTo({
-			url: '/pages/moment/detail?momentId=' + encodeURIComponent(id)
+			url: '/pages/moment/detail?momentId=' + encodeURIComponent(id) + '&tab=' + encodeURIComponent(tabCode(selectedTab.value)) + '&sort=NEWEST'
 		})
 	}
 
-	function likePost(post: MomentsPost) {
-		post.likeCount = post.likeCount + 1
-		uni.showToast({
-			title: '已点赞（开发 Mock）',
-			position: 'bottom',
-			icon: 'success'
+	function likePost(post: PublicMomentDetail) {
+		if (!requireAccount('like-moment', MOMENTS_ROUTE, post.id)) {
+			return
+		}
+		const next = !post.liked
+		setMomentLiked(post.id, next).then((result: MomentLikeResult) => {
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			updatePostLike(result.momentId, result.isLiked, result.likeCount)
 		})
+	}
+
+	// 显式构造新对象再赋值：同引用修改在部分平台不触发渲染
+	function momentWithLike(item: PublicMomentDetail, liked: boolean, likeCount: number): PublicMomentDetail {
+		return {
+			id: item.id,
+			providerId: item.providerId,
+			providerName: item.providerName,
+			avatar: item.avatar,
+			verified: item.verified,
+			title: item.title,
+			content: item.content,
+			description: item.description,
+			coverImage: item.coverImage,
+			mediaUrls: item.mediaUrls,
+			videoUrl: item.videoUrl,
+			categoryCode: item.categoryCode,
+			hashtags: item.hashtags,
+			location: item.location,
+			likeCount: likeCount,
+			commentCount: item.commentCount,
+			liked: liked,
+			followed: item.followed,
+			shareCount: item.shareCount,
+			viewCount: item.viewCount,
+			serviceId: item.serviceId,
+			serviceTitle: item.serviceTitle,
+			serviceMeta: item.serviceMeta,
+			servicePrice: item.servicePrice,
+			version: item.version,
+			publishedAt: item.publishedAt
+		}
+	}
+
+	function updatePostLike(id: string, liked: boolean, likeCount: number) {
+		const left: PublicMomentDetail[] = []
+		const right: PublicMomentDetail[] = []
+		for (let i = 0; i < leftPosts.value.length; i++) {
+			const item = leftPosts.value[i]
+			left.push(item.id == id ? momentWithLike(item, liked, likeCount) : item)
+		}
+		for (let i = 0; i < rightPosts.value.length; i++) {
+			const item = rightPosts.value[i]
+			right.push(item.id == id ? momentWithLike(item, liked, likeCount) : item)
+		}
+		leftPosts.value = left
+		rightPosts.value = right
 	}
 
 </script>
@@ -240,11 +409,26 @@
 	}
 
 	.moment-card {
+		position: relative;
 		margin-bottom: 10px;
 		background-color: $facetof-color-background;
 		border: 1px solid $facetof-color-border;
 		border-radius: $facetof-radius-card;
 		overflow: hidden;
+	}
+
+	.video-badge {
+		position: absolute;
+		top: 16rpx;
+		right: 16rpx;
+		padding: 6rpx 16rpx;
+		background-color: rgba(31, 26, 23, 0.6);
+		border-radius: 20rpx;
+	}
+
+	.video-badge-text {
+		font-size: 22rpx;
+		color: #FFFFFF;
 	}
 
 	.moment-cover {
@@ -286,6 +470,18 @@
 		border-radius: 50%;
 	}
 
+	.fallback-avatar {
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(253, 90, 107, 0.14);
+	}
+
+	.fallback-avatar-text {
+		font-size: 11px;
+		font-weight: 700;
+		color: $facetof-color-primary;
+	}
+
 	.provider-name {
 		max-width: 70px;
 		margin-left: 6px;
@@ -304,9 +500,10 @@
 		align-items: center;
 	}
 
-	.like-icon {
-		font-size: 16px;
-		color: $facetof-color-primary;
+	.like-icon-image {
+		width: 16px;
+		height: 16px;
+		margin-right: 3px;
 	}
 
 	.like-count {
@@ -349,6 +546,16 @@
 		font-size: 12px;
 		line-height: 18px;
 		text-align: center;
+		color: $facetof-color-secondary-text;
+	}
+
+	.load-more-state {
+		padding: 15px 0 5px;
+		align-items: center;
+	}
+
+	.load-more-text {
+		font-size: 11px;
 		color: $facetof-color-secondary-text;
 	}
 

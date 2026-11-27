@@ -4,11 +4,11 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">支付结果</text>
 				<view class="nav-button" @click="openService">
-					<text class="nav-icon">♧</text>
+					<image class="nav-support-icon" src="/static/icon-support.png" mode="aspectFit"></image>
 				</view>
 			</view>
 
@@ -17,37 +17,43 @@
 				<text class="result-title" :class="isSuccess ? 'success-title' : 'failed-title'">{{ isSuccess ? '支付成功' : '支付失败' }}</text>
 				<text class="result-desc">{{ isSuccess ? '订单已支付，请按预约时间到店' : '本次支付未成功，订单仍待支付' }}</text>
 				<text class="result-subdesc">{{ isSuccess ? '期待与你安心见面' : '可前往订单详情重新支付' }}</text>
+				<text v-if="!isSuccess && resultMessage.length > 0" class="result-reason">{{ resultMessage }}</text>
 			</view>
 
 			<view class="order-card">
 				<view class="order-head">
-					<image class="order-image" :src="order.providerAvatar" mode="aspectFill"></image>
+					<image class="order-image" :src="providerAvatar" mode="aspectFill"></image>
 					<view class="order-main">
-						<text class="order-title">{{ order.serviceTitle }}</text>
-						<text class="order-meta">{{ order.providerName }} · 泸州江阳区 · {{ order.duration }}</text>
-						<text class="order-time">10月{{ order.dateValue }}日（周六）{{ order.timeRange }}</text>
+					<text class="order-title">{{ serviceTitle }}</text>
+					<text class="order-meta">{{ providerName }} · {{ duration }}</text>
+					<text class="order-time">{{ timeRange }}</text>
+					<text class="order-service-price">{{ servicePrice }}</text>
 					</view>
 				</view>
 				<view class="order-divider"></view>
 				<view class="order-row">
 					<text class="order-label">订单号</text>
-					<text class="order-value">{{ order.orderId }}</text>
+					<text class="order-value">{{ orderNo }}</text>
 				</view>
 				<view class="order-row">
 					<text class="order-label">{{ isSuccess ? '实付金额' : '应付金额' }}</text>
 					<view class="amount-wrap">
 						<text class="amount-symbol">¥</text>
-						<text class="amount-value">{{ order.totalAmount }}.00</text>
+						<text class="amount-value">{{ amountLabel }}</text>
 					</view>
 				</view>
+				<view v-if="discountAmount.length > 0" class="order-row">
+					<text class="order-label">{{ couponName.length > 0 ? couponName : '优惠抵扣' }}</text>
+					<text class="order-value discount-value">{{ discountAmount }}</text>
+				</view>
 				<view class="order-row">
-					<text class="order-label">{{ paymentMethod }} · 含平台服务费 ¥{{ order.platformFee }}.00</text>
+					<text class="order-label">{{ paymentMethod }}</text>
 					<text class="order-status" :class="isSuccess ? 'status-success' : 'status-failed'">{{ isSuccess ? '已支付' : '待支付' }}</text>
 				</view>
 			</view>
 
 			<view class="trust-row">
-				<text class="trust-icon">♢</text>
+				<image class="trust-icon" src="/static/icon-trust.png" mode="aspectFit"></image>
 				<text class="trust-text">{{ isSuccess ? '平台担保交易 · 请勿私下转账' : '完成支付后，预约才会生效' }}</text>
 			</view>
 
@@ -68,24 +74,73 @@
 </template>
 
 <script setup lang="uts">
-	import { getOrderDraft } from '../../services/service-container.uts'
-	import type { OrderDraft } from '../../types/models.uts'
-
-	const order = ref<OrderDraft>(getOrderDraft('service-billiards-001'))
+	const orderNo = ref('')
+	const serviceTitle = ref('预约服务')
+	const providerName = ref('')
+	const providerAvatar = ref('')
+	const duration = ref('')
+	const timeRange = ref('')
+	const servicePrice = ref('')
+	const amountLabel = ref('0.00')
+	const paymentMethod = ref('余额支付')
+	const couponName = ref('')
+	const discountAmount = ref('')
 	const isSuccess = ref(true)
-	const paymentMethod = ref('微信支付')
+	const resultMessage = ref('')
 
 	onLoad((options) => {
-		const orderId = options['orderId'] as string
-		const status = options['status'] as string
-		const method = options['method'] as string
-		order.value = getOrderDraft('service-billiards-001')
-		if (orderId != null && orderId.length > 0) {
-			order.value.orderId = decodeURIComponent(orderId)
+		if (options == null) {
+			return
 		}
+		const order = options['orderId'] as string
+		if (order != null && order.length > 0) {
+			orderNo.value = decodeURIComponent(order)
+		}
+		const status = options['status'] as string
 		isSuccess.value = status != 'failed'
+		const method = options['method'] as string
+		const couponNameValue = options['couponName'] as string
+		if (couponNameValue != null) {
+			couponName.value = decodeURIComponent(couponNameValue)
+		}
+		const discountAmountValue = options['discountAmount'] as string
+		if (discountAmountValue != null) {
+			discountAmount.value = decodeURIComponent(discountAmountValue)
+		}
 		if (method != null && method.length > 0) {
 			paymentMethod.value = decodeURIComponent(method)
+		}
+		const title = options['serviceTitle'] as string
+		if (title != null && title.length > 0) {
+			serviceTitle.value = decodeURIComponent(title)
+		}
+		const provider = options['providerName'] as string
+		if (provider != null && provider.length > 0) {
+			providerName.value = decodeURIComponent(provider)
+		}
+		const avatar = options['providerAvatar'] as string
+		if (avatar != null && avatar.length > 0) {
+			providerAvatar.value = decodeURIComponent(avatar)
+		}
+		const durationValue = options['duration'] as string
+		if (durationValue != null && durationValue.length > 0) {
+			duration.value = decodeURIComponent(durationValue)
+		}
+		const time = options['timeRange'] as string
+		if (time != null && time.length > 0) {
+			timeRange.value = decodeURIComponent(time)
+		}
+		const price = options['servicePrice'] as string
+		if (price != null && price.length > 0) {
+			servicePrice.value = decodeURIComponent(price)
+		}
+		const amount = options['amount'] as string
+		if (amount != null && amount.length > 0) {
+			amountLabel.value = (Number(amount) / 100).toFixed(2)
+		}
+		const message = options['message'] as string
+		if (message != null && message.length > 0) {
+			resultMessage.value = decodeURIComponent(message)
 		}
 	})
 
@@ -101,16 +156,17 @@
 	}
 
 	function openService() {
-		uni.showToast({
-			title: '客服能力将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/help/help'
 		})
 	}
 
 	function openOrderDetail() {
+		if (orderNo.value.length == 0) {
+			return
+		}
 		uni.navigateTo({
-			url: '/pages/order/detail?orderId=' + encodeURIComponent(order.value.orderId)
+			url: '/pages/order/detail?orderId=' + encodeURIComponent(orderNo.value)
 		})
 	}
 
@@ -159,6 +215,11 @@
 		color: #253047;
 	}
 
+	.nav-support-icon {
+		width: 26px;
+		height: 26px;
+	}
+
 	.nav-title {
 		font-size: 20px;
 		font-weight: 700;
@@ -201,6 +262,15 @@
 		color: #756B66;
 	}
 
+	.result-reason {
+		margin-top: 10px;
+		padding: 8px 12px;
+		font-size: 12px;
+		color: #B42318;
+		background-color: #FFF1F2;
+		border-radius: 10px;
+	}
+
 	.order-card {
 		margin: 0 18px;
 		padding: 18px;
@@ -238,6 +308,13 @@
 		color: #8D817B;
 	}
 
+	.order-service-price {
+		margin-top: 6px;
+		font-size: 15px;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
 	.order-divider {
 		height: 1px;
 		margin: 16px 0 2px;
@@ -254,6 +331,10 @@
 	.order-label {
 		font-size: 13px;
 		color: #8D817B;
+	}
+
+	.discount-value {
+		color: #FD5A6B;
 	}
 
 	.order-value {
@@ -301,8 +382,8 @@
 
 	.trust-icon {
 		margin-right: 7px;
-		font-size: 17px;
-		color: $facetof-color-primary;
+		width: 20px;
+		height: 20px;
 	}
 
 	.trust-text {

@@ -1,0 +1,683 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">我的破冰邀请</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="intro-block">
+					<text class="intro-title">见面第一句，不必绞尽脑汁</text>
+					<text class="intro-subtitle">从共同兴趣开始，让第一次见面更自然。</text>
+				</view>
+
+				<view id="share-poster-card" class="poster-card">
+					<view class="poster-accent"></view>
+					<view class="poster-inner">
+						<view class="brand-row">
+							<image class="brand-logo" src="/static/brand/app-logo.png" mode="aspectFit"></image>
+							<text class="brand-name">{{ poster.brandName }}</text>
+							<text class="brand-label">{{ poster.brandLabel }}</text>
+						</view>
+
+						<text class="slogan-line">{{ poster.sloganLine1 }}</text>
+						<text class="slogan-line slogan-highlight">{{ poster.sloganLine2 }}</text>
+						<text class="slogan-subtitle">{{ poster.sloganSubtitle }}</text>
+
+						<image class="poster-cover" :src="poster.coverUrl" mode="aspectFill"></image>
+
+						<view class="user-card">
+							<view class="user-main">
+								<text class="user-name">{{ poster.nickname }}</text>
+								<text class="user-meta">{{ ageCityText() }}</text>
+								<text class="user-signature">{{ poster.signature }}</text>
+								<view class="tag-row">
+									<view v-for="tag in poster.interestTags" :key="tag" class="tag-pill">
+										<text class="tag-text">{{ tag }}</text>
+									</view>
+								</view>
+							</view>
+							<view class="qr-block">
+								<view class="qr-box">
+									<image v-if="poster.qrImageUrl.length > 0" class="qr-image" :src="poster.qrImageUrl" mode="aspectFit"></image>
+									<view v-else class="qr-texts">
+										<text class="qr-placeholder">主页码</text>
+										<text class="qr-placeholder">示意</text>
+									</view>
+								</view>
+								<text class="qr-caption">{{ poster.qrImageUrl.length > 0 ? '扫码看我的主页' : '主页码示意' }}</text>
+							</view>
+						</view>
+
+						<view class="poster-divider"></view>
+						<text class="poster-footer">{{ poster.cardFooter }}</text>
+					</view>
+				</view>
+
+				<text class="bottom-slogan">{{ poster.bottomSlogan }}</text>
+
+				<view class="save-button" @click="openShareSheet">
+					<text class="save-text">保存海报</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view v-if="showShareSheet" class="sheet-overlay" @click="closeShareSheet">
+			<view class="sheet-panel" @click.stop="noop">
+				<view class="sheet-handle"></view>
+				<text class="sheet-title">邀请朋友，一起打破尴尬</text>
+				<view class="sheet-save-button" @click="savePosterToAlbum">
+					<text class="sheet-save-text">{{ savingPoster ? '正在生成海报...' : '保存海报到相册' }}</text>
+				</view>
+				<view class="sheet-actions">
+					<view class="sheet-action" @click="shareWechat">
+						<view class="sheet-icon sheet-icon-wechat">
+							<image class="sheet-icon-image" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+						</view>
+						<text class="sheet-action-text">微信好友</text>
+					</view>
+					<view class="sheet-action" @click="shareMoments">
+						<view class="sheet-icon sheet-icon-moments">
+							<image class="sheet-icon-image" src="/static/ui/icon-share.png" mode="aspectFit"></image>
+						</view>
+						<text class="sheet-action-text">朋友圈</text>
+					</view>
+					<view class="sheet-action" @click="copyLink">
+						<view class="sheet-icon sheet-icon-link">
+							<image class="sheet-icon-image" src="/static/ui/icon-more.png" mode="aspectFit"></image>
+						</view>
+						<text class="sheet-action-text">复制链接</text>
+					</view>
+				</view>
+				<view class="sheet-cancel" @click="closeShareSheet">
+					<text class="sheet-cancel-text">取消</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { getSharePosterData } from '../../services/service-container.uts'
+	import type { SharePosterData, SharePosterResult } from '../../types/models.uts'
+	import { sessionState } from '../../state/session-state.uts'
+
+	function defaultPoster(): SharePosterData {
+		return {
+			brandName: 'FaceTo · 见面聊',
+			brandLabel: '你的见面破冰者',
+			sloganLine1: '想见面，',
+			sloganLine2: '却怕没话聊？',
+			sloganSubtitle: '让共同兴趣，成为第一句开场白。',
+			coverUrl: '/static/content/city.png',
+			nickname: '小林同学',
+			age: 24,
+			city: '泸州',
+			signature: '从共同兴趣开始，不必硬聊。',
+			interestTags: ['台球', '咖啡', '城市漫步'],
+			profileUrl: '',
+			qrImageUrl: '',
+			cardFooter: '先聊兴趣，再约公共场所见面',
+			bottomSlogan: '不必硬聊 · 兴趣就是你的破冰者',
+			shareLink: '',
+			shareTitle: 'FaceTo · 见面聊',
+			shareDescription: '见面第一句，不必绞尽脑汁'
+		}
+	}
+
+	const poster = ref<SharePosterData>(defaultPoster())
+	const showShareSheet = ref(false)
+	const savingPoster = ref(false)
+
+	onLoad(() => {
+		// 接口数据优先，缺省字段保留设计稿占位
+		getSharePosterData().then((result: SharePosterResult) => {
+			if (!result.ok || result.poster == null) {
+				console.log('share poster load failed', result.code, result.message)
+				applyLocalFallback()
+				return
+			}
+			console.log('share poster loaded qr', result.poster.qrImageUrl)
+			const data = result.poster
+			const current = poster.value
+			const tags: string[] = []
+			for (let i = 0; i < data.interestTags.length; i++) {
+				tags.push(data.interestTags[i])
+			}
+			poster.value = {
+				brandName: data.brandName.length > 0 ? data.brandName : current.brandName,
+				brandLabel: data.brandLabel.length > 0 ? data.brandLabel : current.brandLabel,
+				sloganLine1: data.sloganLine1.length > 0 ? data.sloganLine1 : current.sloganLine1,
+				sloganLine2: data.sloganLine2.length > 0 ? data.sloganLine2 : current.sloganLine2,
+				sloganSubtitle: data.sloganSubtitle.length > 0 ? data.sloganSubtitle : current.sloganSubtitle,
+				coverUrl: data.coverUrl.length > 0 ? data.coverUrl : current.coverUrl,
+				nickname: data.nickname.length > 0 ? data.nickname : current.nickname,
+				age: data.age > 0 ? data.age : current.age,
+				city: data.city.length > 0 ? data.city : current.city,
+				signature: data.signature.length > 0 ? data.signature : current.signature,
+				interestTags: tags.length > 0 ? tags : current.interestTags,
+				profileUrl: data.profileUrl,
+				qrImageUrl: data.qrImageUrl,
+				cardFooter: data.cardFooter.length > 0 ? data.cardFooter : current.cardFooter,
+				bottomSlogan: data.bottomSlogan.length > 0 ? data.bottomSlogan : current.bottomSlogan,
+				shareLink: data.shareLink,
+				shareTitle: data.shareTitle.length > 0 ? data.shareTitle : current.shareTitle,
+				shareDescription: data.shareDescription.length > 0 ? data.shareDescription : current.shareDescription
+			}
+		})
+	})
+
+	// 接口未上线/失败时用会话昵称做本地占位
+	function applyLocalFallback() {
+		if (sessionState.displayName.length > 0) {
+			const current = poster.value
+			poster.value = {
+				brandName: current.brandName,
+				brandLabel: current.brandLabel,
+				sloganLine1: current.sloganLine1,
+				sloganLine2: current.sloganLine2,
+				sloganSubtitle: current.sloganSubtitle,
+				coverUrl: current.coverUrl,
+				nickname: sessionState.displayName,
+				age: current.age,
+				city: current.city,
+				signature: current.signature,
+				interestTags: current.interestTags,
+				profileUrl: current.profileUrl,
+				qrImageUrl: current.qrImageUrl,
+				cardFooter: current.cardFooter,
+				bottomSlogan: current.bottomSlogan,
+				shareLink: current.shareLink,
+				shareTitle: current.shareTitle,
+				shareDescription: current.shareDescription
+			}
+		}
+	}
+
+	function ageCityText(): string {
+		const data = poster.value
+		if (data.age > 0 && data.city.length > 0) {
+			return data.age.toString() + ' 岁 · ' + data.city
+		}
+		return data.city
+	}
+
+	function noop() {
+	}
+
+	function openShareSheet() {
+		showShareSheet.value = true
+	}
+
+	function closeShareSheet() {
+		showShareSheet.value = false
+	}
+
+	// 保存海报到相册：对海报卡片真实渲染结果截图导出（文字/图片/标签所见即所得）
+	function savePosterToAlbum() {
+		if (savingPoster.value) {
+			return
+		}
+		const element = uni.getElementById('share-poster-card')
+		if (element == null) {
+			uni.showToast({
+				title: '海报元素未就绪，请稍后重试',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		savingPoster.value = true
+		uni.showLoading({
+			title: '正在生成海报'
+		})
+		element.takeSnapshot({
+			type: 'file',
+			format: 'png',
+			success: (snapshot) => {
+				uni.saveImageToPhotosAlbum({
+					filePath: snapshot.tempFilePath,
+					success: () => {
+						savingPoster.value = false
+						uni.hideLoading()
+						closeShareSheet()
+						uni.showToast({
+							title: '海报已保存到相册',
+							position: 'bottom',
+							icon: 'success'
+						})
+					},
+					fail: (error) => {
+						savingPoster.value = false
+						uni.hideLoading()
+						const message = error.errMsg != null ? error.errMsg.toString() : ''
+						uni.showToast({
+							title: message.length > 0 && message.indexOf('auth') >= 0 ? '请在系统设置中允许保存图片权限' : '保存失败，请稍后重试',
+							position: 'bottom',
+							icon: 'none'
+						})
+					}
+				})
+			},
+			fail: () => {
+				savingPoster.value = false
+				uni.hideLoading()
+				uni.showToast({
+					title: '海报生成失败，请稍后重试',
+					position: 'bottom',
+					icon: 'none'
+				})
+			}
+		})
+	}
+
+	function shareWechat() {
+		uni.showToast({
+			title: '微信分享将在后续阶段接入',
+			position: 'bottom',
+			icon: 'none'
+		})
+	}
+
+	function shareMoments() {
+		uni.showToast({
+			title: '朋友圈分享将在后续阶段接入',
+			position: 'bottom',
+			icon: 'none'
+		})
+	}
+
+	function copyLink() {
+		const link = poster.value.shareLink.length > 0 ? poster.value.shareLink : 'https://dev.vibeapi.top'
+		uni.setClipboardData({
+			data: link,
+			complete: () => {
+				uni.showToast({
+					title: '链接已复制',
+					position: 'bottom',
+					icon: 'success'
+				})
+			}
+		})
+		closeShareSheet()
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/profile/profile'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 60rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.intro-block {
+		margin: 12rpx 40rpx 0;
+		flex-direction: column;
+	}
+
+	.intro-title {
+		font-size: 48rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.intro-subtitle {
+		margin-top: 16rpx;
+		font-size: 26rpx;
+		color: #8D817B;
+	}
+
+	.poster-card {
+		margin: 36rpx 32rpx 0;
+		flex-direction: row;
+		background-color: #FFF9F0;
+		border-radius: 32rpx;
+		overflow: hidden;
+	}
+
+	.poster-accent {
+		width: 10rpx;
+		background-color: #FD5A6B;
+	}
+
+	.poster-inner {
+		flex: 1;
+		flex-direction: column;
+		padding: 32rpx 30rpx;
+	}
+
+	.brand-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.brand-logo {
+		width: 56rpx;
+		height: 56rpx;
+		margin-right: 14rpx;
+	}
+
+	.brand-name {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #1F1A17;
+	}
+
+	.brand-label {
+		margin-left: auto;
+		font-size: 22rpx;
+		color: #9A8E88;
+	}
+
+	.slogan-line {
+		margin-top: 28rpx;
+		font-size: 64rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.slogan-highlight {
+		margin-top: 6rpx;
+		color: #FD5A6B;
+	}
+
+	.slogan-subtitle {
+		margin-top: 18rpx;
+		font-size: 26rpx;
+		color: #6E625C;
+	}
+
+	.poster-cover {
+		margin-top: 26rpx;
+		width: 100%;
+		height: 420rpx;
+		border-radius: 24rpx;
+		background-color: #F7EFEA;
+	}
+
+	.user-card {
+		margin-top: 26rpx;
+		padding: 28rpx;
+		flex-direction: row;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.user-main {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.user-name {
+		font-size: 40rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.user-meta {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.user-signature {
+		margin-top: 16rpx;
+		font-size: 26rpx;
+		color: #4A423E;
+	}
+
+	.tag-row {
+		margin-top: 18rpx;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.tag-pill {
+		margin-right: 14rpx;
+		margin-bottom: 10rpx;
+		padding: 10rpx 24rpx;
+		background-color: #FFE3DC;
+		border-radius: 22rpx;
+	}
+
+	.tag-text {
+		font-size: 24rpx;
+		color: #E2596B;
+	}
+
+	.qr-block {
+		margin-left: 20rpx;
+		align-items: center;
+	}
+
+	.qr-box {
+		width: 150rpx;
+		height: 150rpx;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFFFFF;
+		border: 2rpx solid #E8DCD5;
+		border-radius: 16rpx;
+	}
+
+	.qr-texts {
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.qr-image {
+		width: 140rpx;
+		height: 140rpx;
+	}
+
+	.qr-placeholder {
+		font-size: 22rpx;
+		color: #B7A9A1;
+	}
+
+	.qr-caption {
+		margin-top: 8rpx;
+		font-size: 20rpx;
+		color: #B7A9A1;
+	}
+
+	.poster-divider {
+		margin-top: 24rpx;
+		height: 1rpx;
+		background-color: #F0E2DA;
+	}
+
+	.poster-footer {
+		margin-top: 22rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.bottom-slogan {
+		margin-top: 30rpx;
+		font-size: 24rpx;
+		color: #B0846F;
+		text-align: center;
+		align-self: center;
+	}
+
+	.save-button {
+		margin: 28rpx 32rpx 0;
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 54rpx;
+	}
+
+	.save-text {
+		font-size: 34rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.bottom-space {
+		height: 40rpx;
+	}
+
+	.sheet-overlay {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(31, 26, 23, 0.48);
+	}
+
+	.sheet-panel {
+		flex-direction: column;
+		background-color: #FFFFFF;
+		border-top-left-radius: 36rpx;
+		border-top-right-radius: 36rpx;
+		padding: 18rpx 32rpx calc(24rpx + var(--uni-safe-area-inset-bottom));
+	}
+
+	.sheet-handle {
+		width: 72rpx;
+		height: 8rpx;
+		align-self: center;
+		background-color: #E8DCD5;
+		border-radius: 4rpx;
+	}
+
+	.sheet-title {
+		margin-top: 26rpx;
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+		text-align: center;
+		align-self: center;
+	}
+
+	.sheet-save-button {
+		margin-top: 30rpx;
+		height: 96rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 48rpx;
+	}
+
+	.sheet-save-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.sheet-actions {
+		margin-top: 36rpx;
+		flex-direction: row;
+		justify-content: space-around;
+	}
+
+	.sheet-action {
+		flex-direction: column;
+		align-items: center;
+	}
+
+	.sheet-icon {
+		width: 108rpx;
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		border-radius: 54rpx;
+	}
+
+	.sheet-icon-wechat {
+		background-color: #E4F5EA;
+	}
+
+	.sheet-icon-moments {
+		background-color: #FFE9D9;
+	}
+
+	.sheet-icon-link {
+		background-color: #F2ECE8;
+	}
+
+	.sheet-icon-image {
+		width: 52rpx;
+		height: 52rpx;
+	}
+
+	.sheet-action-text {
+		margin-top: 14rpx;
+		font-size: 24rpx;
+		color: #5B5661;
+	}
+
+	.sheet-cancel {
+		margin-top: 36rpx;
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #F7EFEA;
+		border-radius: 24rpx;
+	}
+
+	.sheet-cancel-text {
+		font-size: 28rpx;
+		color: #8D817B;
+	}
+</style>

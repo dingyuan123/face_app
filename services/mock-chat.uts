@@ -49,3 +49,99 @@ export function getChatMessages(): Array<ChatMessage> {
     }
   ]
 }
+
+// ============ Mock 聊天接口（test-/mock- 测试账号使用） ============
+import {
+  ChatConversation,
+  ChatConversationListResult,
+  ChatMessageItem,
+  ChatMessageListResult,
+  ChatSendResult,
+  ChatReadResult
+} from '../types/models.uts'
+
+let mockSequence = 5
+
+export function getMockChatConversations(): ChatConversationListResult {
+  const conversation: ChatConversation = {
+    conversationId: 'mock-conv-001',
+    orderNo: 'mock-order-001',
+    orderStatus: 'PENDING_SERVICE',
+    serviceTitle: '台球助教 · 新手体验',
+    coverImage: '/static/following/moment-billiards.png',
+    peerName: '林晴',
+    peerAvatar: '/static/following/avatar-linchuan.png',
+    lastMessageText: '星光台球俱乐部 · 位置',
+    lastMessageTime: '14:05',
+    unreadCount: 2,
+    canSend: true,
+    latestSequence: 5,
+    lastReadSequence: 3
+  }
+  return {
+    ok: true,
+    code: 'CHAT_CONVERSATIONS_LOADED',
+    message: '会话已加载',
+    items: [conversation],
+    nextCursor: '',
+    hasMore: false
+  }
+}
+
+export function getMockChatMessagesPage(conversationId: string): ChatMessageListResult {
+  const source = getChatMessages()
+  const items: ChatMessageItem[] = []
+  for (let i = 0; i < source.length; i++) {
+    const message = source[i]
+    items.push({
+      messageNo: message.id,
+      conversationId: conversationId,
+      sequence: i + 1,
+      senderPublicId: message.isSelf ? 'mock-self' : 'mock-peer',
+      senderRole: message.isSelf ? 'CUSTOMER' : 'PROVIDER',
+      messageType: message.type == 'text' ? 'TEXT' : 'IMAGE',
+      content: message.content,
+      imageUrl: message.image,
+      clientMessageId: '',
+      createdAt: '2026-11-11 ' + message.time + ':00',
+      revoked: false,
+      isSelf: message.isSelf
+    })
+  }
+  return {
+    ok: true,
+    code: 'CHAT_MESSAGES_LOADED',
+    message: '消息已加载',
+    items: items,
+    nextBeforeSequence: 0,
+    hasMore: false,
+    latestSequence: mockSequence
+  }
+}
+
+export function sendMockChatMessage(conversationId: string, messageType: string, content: string, imageUrl: string): ChatSendResult {
+  mockSequence = mockSequence + 1
+  return {
+    ok: true,
+    code: 'CHAT_MESSAGE_SENT',
+    message: '消息已发送',
+    item: {
+      messageNo: 'mock-msg-' + mockSequence.toString(),
+      conversationId: conversationId,
+      sequence: mockSequence,
+      senderPublicId: 'mock-self',
+      senderRole: 'CUSTOMER',
+      messageType: messageType,
+      content: content,
+      imageUrl: imageUrl,
+      clientMessageId: '',
+      createdAt: '2026-11-11 15:00:00',
+      revoked: false,
+      isSelf: true
+    }
+  }
+}
+
+export function markMockChatRead(): ChatReadResult {
+  return { ok: true, code: 'CHAT_READ_UPDATED', message: '已更新已读位置', lastReadSequence: mockSequence, unreadCount: 0 }
+}

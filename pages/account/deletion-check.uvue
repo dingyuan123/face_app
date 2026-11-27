@@ -1,0 +1,551 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">账号注销</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<text class="step-label">02 / 注销条件检查</text>
+
+				<view v-if="loading" class="state-box">
+					<text class="state-text">正在检查注销条件...</text>
+				</view>
+
+				<view v-else-if="loadError.length > 0" class="state-box">
+					<text class="state-text">{{ loadError }}</text>
+					<view class="retry-small" @click="loadCheck">
+						<text class="retry-small-text">重新检查</text>
+					</view>
+				</view>
+
+				<view v-else>
+					<text class="page-title">{{ canDelete ? '已满足注销条件' : '还有 ' + pendingCount + ' 项需要处理' }}</text>
+					<text class="page-desc">{{ canDelete ? '请确认重要资料已备份，再进行身份验证。' : '处理完成后回到本页会自动重新检查；也可选择强制注销，注销后不可恢复。' }}</text>
+
+					<view class="banner" :class="canDelete ? 'banner-success' : 'banner-error'">
+						<text class="banner-text" :class="canDelete ? 'banner-text-success' : 'banner-text-error'">{{ canDelete ? '✓ 检查通过，可以继续注销' : '⚠ 暂时无法注销，不会影响账号使用' }}</text>
+					</view>
+
+					<view class="check-card">
+						<template v-for="(item, index) in checkItems" :key="item.key">
+							<view class="check-row">
+								<view class="check-main">
+									<text class="check-title">{{ item.title }}</text>
+									<text class="check-desc">{{ item.description }}</text>
+								</view>
+								<view v-if="item.passed" class="check-status">
+									<text class="check-passed">已通过</text>
+								</view>
+								<view v-else class="check-action" @click="handleItem(item)">
+									<text class="check-action-text">{{ item.action }}</text>
+								</view>
+							</view>
+							<view v-if="index < checkItems.length - 1" class="check-divider"></view>
+						</template>
+					</view>
+
+					<view class="support-row" @click="openHelp">
+						<text class="support-text">遇到无法处理的问题？</text>
+						<text class="support-link">联系客服</text>
+					</view>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view v-if="canDelete" class="primary-button" @click="goVerify">
+				<text class="primary-text">下一步，验证身份</text>
+			</view>
+			<view v-else class="primary-button" @click="openForceConfirm">
+				<text class="primary-text">强制注销</text>
+			</view>
+			<view class="secondary-button" @click="goSettings">
+				<text class="secondary-text">返回设置</text>
+			</view>
+		</view>
+
+		<view v-if="showForceConfirm" class="dialog-overlay">
+			<view class="dialog-card">
+				<view class="dialog-icon">
+					<image class="dialog-icon-image" src="/static/ui/icon-warning.png" mode="aspectFit"></image>
+				</view>
+				<text class="dialog-title">确认强制注销账号?</text>
+				<text class="dialog-desc">强制注销将跳过注销条件检查并立即执行，账号注销后无法恢复。</text>
+				<view class="dialog-warn">
+					<text class="dialog-warn-title">注销后果</text>
+					<text class="dialog-warn-desc">账户余额将被清空且不再可提现；进行中订单按平台规则处理；资料、动态、收藏与关注将被删除或匿名化；手机号、微信、Apple 登录绑定将解绑。</text>
+				</view>
+				<view class="dialog-secondary" @click="showForceConfirm = false">
+					<text class="dialog-secondary-text">暂不注销</text>
+				</view>
+				<view class="dialog-primary" @click="submitForceDeletion">
+					<text class="dialog-primary-text">{{ forceSubmitting ? '注销中...' : '确认强制注销' }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { checkDeletionEligibilityData, forceConfirmAccountDeletionData } from '../../services/service-container.uts'
+	import type { DeletionCheckItem, DeletionCheckResult, DeletionConfirmResult } from '../../types/models.uts'
+	import { logout as clearLocalSession } from '../../state/session-state.uts'
+
+	const loading = ref(true)
+	const loadError = ref('')
+	const showForceConfirm = ref(false)
+	const forceSubmitting = ref(false)
+	const canDelete = ref(false)
+	const checkItems = ref<DeletionCheckItem[]>([])
+
+	const pendingCount = computed(() : number => {
+		let count = 0
+		for (let i = 0; i < checkItems.value.length; i++) {
+			if (!checkItems.value[i].passed) {
+				count = count + 1
+			}
+		}
+		return count
+	})
+
+	onShow(() => {
+		loadCheck()
+	})
+
+	function loadCheck() {
+		loading.value = true
+		loadError.value = ''
+		checkDeletionEligibilityData().then((result: DeletionCheckResult) => {
+			loading.value = false
+			if (!result.ok) {
+				loadError.value = result.message
+				return
+			}
+			canDelete.value = result.canDelete
+			const items: DeletionCheckItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				items.push(result.items[i])
+			}
+			checkItems.value = items
+		})
+	}
+
+	function handleItem(item: DeletionCheckItem) {
+		if (item.actionRoute.length > 0) {
+			uni.navigateTo({
+				url: item.actionRoute
+			})
+			return
+		}
+		uni.showToast({
+			title: '请先处理：' + item.title,
+			position: 'bottom',
+			icon: 'none'
+		})
+	}
+
+	function goVerify() {
+		uni.navigateTo({
+			url: '/pages/account/deletion-verify'
+		})
+	}
+
+	// 强制注销：二次确认“注销后果”后立即执行，不可恢复
+	function openForceConfirm() {
+		showForceConfirm.value = true
+	}
+
+	function submitForceDeletion() {
+		if (forceSubmitting.value) {
+			return
+		}
+		forceSubmitting.value = true
+		forceConfirmAccountDeletionData().then((result: DeletionConfirmResult) => {
+			forceSubmitting.value = false
+			if (!result.ok) {
+				showForceConfirm.value = false
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'error'
+				})
+				return
+			}
+			clearLocalSession()
+			uni.navigateTo({
+				url: '/pages/account/deletion-done?phone=' + encodeURIComponent(result.phoneMasked)
+			})
+		})
+	}
+
+	function openHelp() {
+		uni.navigateTo({
+			url: '/pages/help/help'
+		})
+	}
+
+	function goSettings() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/settings/settings'
+				})
+			}
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/settings/settings'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 30rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFFFFF;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.step-label {
+		margin: 30rpx 32rpx 0;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #B0846F;
+	}
+
+	.page-title {
+		margin: 22rpx 32rpx 0;
+		font-size: 52rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.page-desc {
+		margin: 18rpx 32rpx 0;
+		font-size: 27rpx;
+		color: #5B5661;
+		line-height: 42rpx;
+	}
+
+	.banner {
+		margin: 28rpx 32rpx 0;
+		padding: 24rpx 28rpx;
+		border-radius: 18rpx;
+	}
+
+	.banner-error {
+		background-color: #FFECEC;
+	}
+
+	.banner-success {
+		background-color: #E9F8F1;
+	}
+
+	.banner-text {
+		font-size: 27rpx;
+		font-weight: 700;
+	}
+
+	.banner-text-error {
+		color: #FD5A6B;
+	}
+
+	.banner-text-success {
+		color: #2E8B57;
+	}
+
+	.check-card {
+		margin: 26rpx 32rpx 0;
+		padding: 10rpx 28rpx;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.check-row {
+		padding: 26rpx 0;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.check-main {
+		flex: 1;
+		margin-right: 20rpx;
+		flex-direction: column;
+	}
+
+	.check-title {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.check-desc {
+		margin-top: 8rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.check-status {
+		padding: 10rpx 22rpx;
+	}
+
+	.check-passed {
+		font-size: 25rpx;
+		font-weight: 700;
+		color: #2E8B57;
+	}
+
+	.check-action {
+		padding: 10rpx 22rpx;
+	}
+
+	.check-action-text {
+		font-size: 25rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.check-divider {
+		height: 1rpx;
+		background-color: #F0E2DA;
+	}
+
+	.support-row {
+		margin: 26rpx 32rpx 0;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.support-text {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.support-link {
+		margin-left: 10rpx;
+		font-size: 24rpx;
+		font-weight: 600;
+		color: #FD5A6B;
+	}
+
+	.state-box {
+		margin: 60rpx 32rpx 0;
+		padding: 70rpx 30rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.state-text {
+		font-size: 26rpx;
+		color: #8D817B;
+		text-align: center;
+	}
+
+	.retry-small {
+		margin-top: 22rpx;
+		padding: 16rpx 46rpx;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.retry-small-text {
+		font-size: 25rpx;
+		font-weight: 600;
+		color: #FFFFFF;
+	}
+
+	.bottom-space {
+		height: 30rpx;
+	}
+
+	.action-bar {
+		padding: 16rpx 32rpx;
+		padding-bottom: calc(16rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFF7F3;
+	}
+
+	.primary-button {
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.primary-text {
+		font-size: 34rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.secondary-button {
+		margin-top: 10rpx;
+		height: 84rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.secondary-text {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.dialog-overlay {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		align-items: center;
+		justify-content: center;
+		padding: 40rpx;
+		background-color: rgba(31, 26, 23, 0.55);
+	}
+
+	.dialog-card {
+		width: 100%;
+		padding: 40rpx 32rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 32rpx;
+	}
+
+	.dialog-icon {
+		width: 88rpx;
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFECEC;
+		border-radius: 44rpx;
+	}
+
+	.dialog-icon-image {
+		width: 48rpx;
+		height: 48rpx;
+	}
+
+	.dialog-title {
+		margin-top: 26rpx;
+		font-size: 40rpx;
+		font-weight: 800;
+		color: #1F1A17;
+		text-align: center;
+	}
+
+	.dialog-desc {
+		margin-top: 18rpx;
+		font-size: 26rpx;
+		color: #5B5661;
+		line-height: 40rpx;
+		text-align: center;
+	}
+
+	.dialog-warn {
+		margin-top: 26rpx;
+		width: 100%;
+		padding: 22rpx 26rpx;
+		flex-direction: column;
+		background-color: #FFF0EE;
+		border-radius: 18rpx;
+	}
+
+	.dialog-warn-title {
+		font-size: 26rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.dialog-warn-desc {
+		margin-top: 8rpx;
+		font-size: 23rpx;
+		color: #8D817B;
+	}
+
+	.dialog-secondary {
+		margin-top: 26rpx;
+		width: 100%;
+		height: 96rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF0EE;
+		border-radius: 22rpx;
+	}
+
+	.dialog-secondary-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.dialog-primary {
+		margin-top: 20rpx;
+		width: 100%;
+		height: 104rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 22rpx;
+	}
+
+	.dialog-primary-text {
+		font-size: 32rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+</style>

@@ -6,7 +6,7 @@
 				<text class="page-subtitle">发现同城热点与安心指南</text>
 			</view>
 			<view class="search-button" @click="showSearchTip">
-				<text class="search-icon">⌕</text>
+				<image class="ui-icon" src="/static/ui/icon-search.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 			</view>
 		</view>
 
@@ -38,7 +38,7 @@
 					<view class="article-main">
 						<view class="article-head">
 							<view class="category-tag">
-								<text class="category-text">{{ article.category }}</text>
+								<text class="category-text">{{ categoryLabel(article.category) }}</text>
 							</view>
 							<text v-if="article.isVideo" class="video-label">视频</text>
 						</view>
@@ -59,32 +59,74 @@
 <script setup lang="uts">
 		import SegmentTabs from '../../components/segment-tabs.uvue'
 	import StatusPill from '../../components/status-pill.uvue'
-	import { getNewsFeed } from '../../services/service-container.uts'
-	import type { NewsArticle } from '../../types/models.uts'
+	import { getNewsCategoriesData, getNewsFeedData } from '../../services/service-container.uts'
+	import type { NewsArticle, NewsArticleListResult, NewsCategoryItem, NewsCategoryListResult } from '../../types/models.uts'
 
 	const tabs = ['推荐', '同城', '安全', '活动']
 	const selectedTab = ref('推荐')
 	const articles = ref<NewsArticle[]>([])
 	const listArticles = ref<NewsArticle[]>([])
+	const categories = ref<NewsCategoryItem[]>([])
 
-	function refreshArticles() {
-		const result = getNewsFeed(selectedTab.value)
-		articles.value = result
-		const next: Array<NewsArticle> = []
-		if (selectedTab.value == '推荐' && result.length > 1) {
-			for (let i = 1; i < result.length; i++) {
-				next.push(result[i])
-			}
-		} else {
-			for (let i = 0; i < result.length; i++) {
-				next.push(result[i])
+	function categoryCodeForTab(tab: string): string {
+		if (tab == '推荐') {
+			return ''
+		}
+		for (let i = 0; i < categories.value.length; i++) {
+			if (categories.value[i].name.indexOf(tab) >= 0) {
+				return categories.value[i].code
 			}
 		}
-		listArticles.value = next
+		return ''
+	}
+
+	function categoryLabel(code: string): string {
+		for (let i = 0; i < categories.value.length; i++) {
+			if (categories.value[i].code == code) {
+				return categories.value[i].name
+			}
+		}
+		return code.length > 0 ? code : '资讯'
+	}
+
+	function loadPageData() {
+		getNewsCategoriesData().then((categoryResult: NewsCategoryListResult) => {
+			if (categoryResult.ok) {
+				categories.value = categoryResult.items
+			}
+			refreshArticles()
+		})
+	}
+
+	function refreshArticles() {
+		getNewsFeedData(categoryCodeForTab(selectedTab.value), 1, 50).then((result: NewsArticleListResult) => {
+			if (!result.ok) {
+				articles.value = []
+				listArticles.value = []
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			articles.value = result.items
+			const next: Array<NewsArticle> = []
+			if (selectedTab.value == '推荐' && result.items.length > 1) {
+				for (let i = 1; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+			} else {
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+			}
+			listArticles.value = next
+		})
 	}
 
 	onShow(() => {
-		refreshArticles()
+		loadPageData()
 	})
 
 	function changeTab(tab: string) {

@@ -1,0 +1,457 @@
+import {
+  ProviderScheduleBulkResult,
+  ProviderScheduleCalendarResult,
+  ProviderScheduleDay,
+  ProviderScheduleDayResult,
+  ProviderScheduleRule,
+  ProviderScheduleRuleListResult,
+  ProviderScheduleRuleResult,
+  ProviderScheduleSlot,
+  ProviderScheduleSlotResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestDelete,
+  requestGet,
+  requestPatch,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+const SCHEDULE_TIMEZONE = 'Asia/Shanghai'
+
+function pad(value: number): string {
+  return value < 10 ? '0' + value.toString() : value.toString()
+}
+
+function weekdayLabel(index: number): string {
+  const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+  return index >= 0 && index < labels.length ? labels[index] : ''
+}
+
+function localTime(value: string): string {
+  if (value.length == 0) {
+    return ''
+  }
+  const date = new Date(value)
+  return pad(date.getHours()) + ':' + pad(date.getMinutes())
+}
+
+function slotPeriod(value: string): string {
+  const date = new Date(value)
+  const hour = date.getHours()
+  if (hour < 12) {
+    return '上午'
+  }
+  if (hour < 18) {
+    return '下午'
+  }
+  return '晚上'
+}
+
+function slotStatusLabel(status: string, fallback: string): string {
+  if (fallback.length > 0) {
+    return fallback
+  }
+  if (status == 'OPEN') {
+    return '可约'
+  }
+  if (status == 'CLOSED') {
+    return '不可约'
+  }
+  return '已预约'
+}
+
+function dayStatusLabel(status: string): string {
+  if (status == 'AVAILABLE') {
+    return '可约'
+  }
+  if (status == 'PARTIAL') {
+    return '部分可约'
+  }
+  if (status == 'BOOKED') {
+    return '已约满'
+  }
+  if (status == 'REST') {
+    return '休息'
+  }
+  return '不可约'
+}
+
+function mapSlot(data: any): ProviderScheduleSlot {
+  const startAt = stringValue(data, 'start_at')
+  const endAt = stringValue(data, 'end_at')
+  const service = data['service']
+  const status = stringValue(data, 'status')
+  return {
+    id: stringValue(data, 'slot_id'),
+    date: startAt.length >= 10 ? startAt.substring(0, 10) : '',
+    time: localTime(startAt),
+    period: slotPeriod(startAt),
+    status: slotStatusLabel(status, stringValue(data, 'status_text')),
+    statusCode: status,
+    startAt: startAt,
+    endAt: endAt,
+    serviceId: stringValue(data, 'service_id').length > 0 ? stringValue(data, 'service_id') : stringValue(service, 'id'),
+    serviceTitle: stringValue(service, 'title'),
+    version: numberValue(data, 'version')
+  }
+}
+
+function mapDay(data: any): ProviderScheduleDay {
+  const date = stringValue(data, 'date')
+  const status = stringValue(data, 'status')
+  return {
+    id: date,
+    date: date,
+    dayLabel: date.length >= 10 ? date.substring(8, 10) : date,
+    weekday: weekdayLabel(numberValue(data, 'weekday')),
+    isToday: data['is_today'] == true,
+    isRest: data['is_rest'] == true,
+    status: dayStatusLabel(status),
+    statusCode: status,
+    availableCount: numberValue(data, 'available_count'),
+    bookedCount: numberValue(data, 'booked_count'),
+    closedCount: numberValue(data, 'closed_count')
+  }
+}
+
+function mapSlots(source: any): ProviderScheduleSlot[] {
+  const items: ProviderScheduleSlot[] = []
+  if (source == null) {
+    return items
+  }
+  for (let i = 0; i < source.length; i++) {
+    items.push(mapSlot(source[i]))
+  }
+  return items
+}
+
+function failedCalendar(message: string, code: string): ProviderScheduleCalendarResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    scheduleVersion: 0,
+    view: '',
+    timezone: SCHEDULE_TIMEZONE,
+    dateFrom: '',
+    dateTo: '',
+    days: [],
+    slots: [],
+    availableCount: 0,
+    bookedCount: 0,
+    restDayCount: 0
+  }
+}
+
+function mapRule(data: any): ProviderScheduleRule {
+  return {
+    ruleId: numberValue(data, 'rule_id'),
+    weekday: numberValue(data, 'weekday'),
+    startTime: stringValue(data, 'start_time'),
+    endTime: stringValue(data, 'end_time'),
+    timezone: stringValue(data, 'timezone'),
+    slotMinutes: numberValue(data, 'slot_minutes'),
+    isActive: data['is_active'] == true,
+    version: numberValue(data, 'version'),
+    scheduleVersion: numberValue(data, 'schedule_version')
+  }
+}
+
+export function getProviderScheduleCalendar(
+  view: string,
+  date: string,
+  dateFrom: string,
+  dateTo: string
+): Promise<ProviderScheduleCalendarResult> {
+  let path = '/provider-schedule/calendar/?view=' + encodeURIComponent(view) + '&timezone=' + encodeURIComponent(SCHEDULE_TIMEZONE)
+  if (date.length > 0) {
+    path += '&date=' + encodeURIComponent(date)
+  }
+  if (dateFrom.length > 0 && dateTo.length > 0) {
+    path += '&date_from=' + encodeURIComponent(dateFrom) + '&date_to=' + encodeURIComponent(dateTo)
+  }
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedCalendar(businessMessage(result), 'SCHEDULE_CALENDAR_FAILED')
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return failedCalendar('排期数据为空', 'SCHEDULE_CALENDAR_EMPTY')
+    }
+    const daySource = data['days']
+    const days: ProviderScheduleDay[] = []
+    const slots: ProviderScheduleSlot[] = []
+    if (daySource != null) {
+      for (let i = 0; i < daySource.length; i++) {
+        days.push(mapDay(daySource[i]))
+        const daySlots = mapSlots(daySource[i]['slots'])
+        for (let slotIndex = 0; slotIndex < daySlots.length; slotIndex++) {
+          slots.push(daySlots[slotIndex])
+        }
+      }
+    }
+    const summary = data['summary']
+    return {
+      ok: true,
+      code: 'SCHEDULE_CALENDAR_LOADED',
+      message: '排期已加载',
+      scheduleVersion: numberValue(data, 'schedule_version'),
+      view: stringValue(data, 'view'),
+      timezone: stringValue(data, 'timezone'),
+      dateFrom: stringValue(data, 'date_from'),
+      dateTo: stringValue(data, 'date_to'),
+      days: days,
+      slots: slots,
+      availableCount: numberValue(summary, 'available_count'),
+      bookedCount: numberValue(summary, 'booked_count'),
+      restDayCount: numberValue(summary, 'rest_day_count')
+    }
+  })
+}
+
+export function getProviderScheduleDay(date: string): Promise<ProviderScheduleDayResult> {
+  return requestGet('/provider-schedule/calendar/' + encodeURIComponent(date) + '/?timezone=' + encodeURIComponent(SCHEDULE_TIMEZONE), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_DAY_FAILED',
+        message: businessMessage(result),
+        day: null,
+        slots: [],
+        scheduleVersion: 0
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_DAY_EMPTY',
+        message: '当天排期数据为空',
+        day: null,
+        slots: [],
+        scheduleVersion: 0
+      }
+    }
+    return {
+      ok: true,
+      code: 'SCHEDULE_DAY_LOADED',
+      message: '当天排期已加载',
+      day: mapDay(data),
+      slots: mapSlots(data['slots']),
+      scheduleVersion: numberValue(data, 'schedule_version')
+    }
+  })
+}
+
+export function updateProviderScheduleSlotStatus(
+  slotId: string,
+  statusCode: string,
+  expectedVersion: number
+): Promise<ProviderScheduleSlotResult> {
+  return requestPatch('/provider-schedule-slots/' + encodeURIComponent(slotId) + '/status/', {
+    status: statusCode,
+    expected_version: expectedVersion
+  }, 'faceto-schedule-slot-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_SLOT_UPDATE_FAILED',
+        message: businessMessage(result),
+        slot: null,
+        scheduleVersion: 0
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_SLOT_EMPTY',
+        message: '时段更新结果为空',
+        slot: null,
+        scheduleVersion: 0
+      }
+    }
+    return {
+      ok: true,
+      code: 'SCHEDULE_SLOT_UPDATED',
+      message: '时段状态已更新',
+      slot: mapSlot(data),
+      scheduleVersion: numberValue(data, 'schedule_version')
+    }
+  })
+}
+
+export function bulkUpdateProviderSchedule(
+  dateFrom: string,
+  dateTo: string,
+  scope: string,
+  action: string,
+  expectedVersion: number,
+  startTime: string = '',
+  endTime: string = ''
+): Promise<ProviderScheduleBulkResult> {
+  const body: any = {
+    date_from: dateFrom,
+    date_to: dateTo,
+    scope: scope,
+    action: action,
+    expected_version: expectedVersion
+  }
+  if (startTime.length > 0 && endTime.length > 0) {
+    body['start_time'] = startTime
+    body['end_time'] = endTime
+  }
+  return requestPost('/provider-schedule/bulk-update/', body, 'faceto-schedule-bulk-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_BULK_UPDATE_FAILED',
+        message: businessMessage(result),
+        scheduleVersion: 0,
+        updatedCount: 0,
+        openedCount: 0,
+        closedCount: 0,
+        deletedCount: 0,
+        skippedLockedCount: 0,
+        skippedBookedCount: 0,
+        failedCount: 0
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_BULK_EMPTY',
+        message: '批量更新结果为空',
+        scheduleVersion: 0,
+        updatedCount: 0,
+        openedCount: 0,
+        closedCount: 0,
+        deletedCount: 0,
+        skippedLockedCount: 0,
+        skippedBookedCount: 0,
+        failedCount: 0
+      }
+    }
+    return {
+      ok: true,
+      code: 'SCHEDULE_BULK_UPDATED',
+      message: '批量排期已更新',
+      scheduleVersion: numberValue(data, 'schedule_version'),
+      updatedCount: numberValue(data, 'updated_count'),
+      openedCount: numberValue(data, 'opened_count'),
+      closedCount: numberValue(data, 'closed_count'),
+      deletedCount: numberValue(data, 'deleted_count'),
+      skippedLockedCount: numberValue(data, 'skipped_locked_count'),
+      skippedBookedCount: numberValue(data, 'skipped_booked_count'),
+      failedCount: numberValue(data, 'failed_count')
+    }
+  })
+}
+
+export function getProviderScheduleRules(): Promise<ProviderScheduleRuleListResult> {
+  return requestGet('/provider-schedule/rules/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_RULES_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const data = payload(result.body)
+    const items: ProviderScheduleRule[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        items.push(mapRule(data[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'SCHEDULE_RULES_LOADED',
+      message: '排期规则已加载',
+      items: items
+    }
+  })
+}
+
+export function createProviderScheduleRule(
+  weekday: number,
+  startTime: string,
+  endTime: string,
+  slotMinutes: number
+): Promise<ProviderScheduleRuleResult> {
+  return requestPost('/provider-schedule/rules/', {
+    weekday: weekday,
+    start_time: startTime,
+    end_time: endTime,
+    slot_minutes: slotMinutes,
+    timezone: SCHEDULE_TIMEZONE
+  }, 'faceto-schedule-rule-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_RULE_CREATE_FAILED',
+        message: businessMessage(result),
+        rule: null,
+        scheduleVersion: 0
+      }
+    }
+    const ruleData = payload(result.body)
+    if (ruleData == null) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_RULE_EMPTY',
+        message: '排期规则结果为空',
+        rule: null,
+        scheduleVersion: 0
+      }
+    }
+    const rule = mapRule(ruleData)
+    return {
+      ok: true,
+      code: 'SCHEDULE_RULE_CREATED',
+      message: '排期规则已创建',
+      rule: rule,
+      scheduleVersion: rule.scheduleVersion
+    }
+  })
+}
+
+export function deleteProviderScheduleRule(ruleId: number): Promise<ProviderScheduleRuleResult> {
+  return requestDelete('/provider-schedule/rules/' + ruleId.toString() + '/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_RULE_DELETE_FAILED',
+        message: businessMessage(result),
+        rule: null,
+        scheduleVersion: 0
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'SCHEDULE_RULE_DELETE_EMPTY',
+        message: '规则删除结果为空',
+        rule: null,
+        scheduleVersion: 0
+      }
+    }
+    return {
+      ok: true,
+      code: 'SCHEDULE_RULE_DELETED',
+      message: '排期规则已删除',
+      rule: null,
+      scheduleVersion: numberValue(data, 'schedule_version')
+    }
+  })
+}

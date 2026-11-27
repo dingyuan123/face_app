@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">{{ legalDocument.title }}</text>
 					<view class="nav-placeholder"></view>
@@ -14,7 +14,7 @@
 					<text class="document-title">{{ legalDocument.title }}</text>
 					<text class="document-date">{{ legalDocument.updatedAt }}</text>
 					<view class="template-notice">
-						<text class="template-icon">i</text>
+						<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 						<text class="template-text">{{ legalDocument.summary }}</text>
 					</view>
 

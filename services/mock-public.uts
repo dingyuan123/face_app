@@ -16,6 +16,7 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       price: '¥88/小时',
       online: true,
       verified: true,
+      favorited: false,
       coverLabel: '台球陪伴',
       coverImages: [
         '/static/content/billiards.png',
@@ -37,6 +38,7 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       price: '¥68/小时',
       online: false,
       verified: true,
+      favorited: false,
       coverLabel: '咖啡陪伴',
       coverImages: [
         '/static/content/coffee.png',
@@ -58,6 +60,7 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       price: '¥78/小时',
       online: true,
       verified: true,
+      favorited: false,
       coverLabel: '桌游陪玩',
       coverImages: [
         '/static/content/boardgames.png',

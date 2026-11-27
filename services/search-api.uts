@@ -1,0 +1,300 @@
+// 搜索模块真实 API：综合搜索、服务者/动态/资讯分类搜索、热门搜索词。
+import { SearchListResult, SearchResultItem, TrendingKeywordResult } from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGetOptionalAuth,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+function priceLabel(price: any): string {
+  if (price == null) {
+    return '价格待定'
+  }
+  const amountMinor = numberValue(price, 'amount_minor')
+  const currency = stringValue(price, 'currency')
+  const amount = '¥' + (amountMinor / 100).toFixed(2)
+  return currency.length > 0 && currency != 'CNY' ? currency + ' ' + (amountMinor / 100).toFixed(2) : amount
+}
+
+function mapProviderItem(data: any): SearchResultItem {
+  const provider = data['provider']
+  const verification = data['verification']
+  const services = data['services']
+  const photos = data['recent_photo_media']
+  const realNameStatus = stringValue(verification, 'real_name_status')
+  let serviceTitle = '可预约服务'
+  let servicePrice = ''
+  if (services != null && services.length > 0) {
+    const service = services[0]
+    const title = stringValue(service, 'title')
+    if (title.length > 0) {
+      serviceTitle = title
+    }
+    servicePrice = priceLabel(service['price'])
+  }
+  const distance = stringValue(data, 'distance_text')
+  return {
+    id: stringValue(data, 'provider_public_id'),
+    type: '服务者',
+    title: serviceTitle,
+    subtitle: stringValue(provider, 'signature'),
+    description: stringValue(provider, 'signature'),
+    coverImage: photos != null && photos.length > 0 ? mediaUrl(photos[0]) : '',
+    avatar: mediaUrl(provider['avatar_media']),
+    providerName: stringValue(provider, 'nickname'),
+    verified: realNameStatus == 'PASSED' || realNameStatus == 'APPROVED' || realNameStatus == 'MOCK_PASSED',
+    meta: distance.length > 0 ? distance : '距离未知',
+    price: servicePrice.length > 0 ? servicePrice : '价格待定',
+    tags: ['实名认证'],
+    primaryAction: '查看资料',
+    secondaryAction: '私信'
+  }
+}
+
+function mapMomentItem(data: any): SearchResultItem {
+  const provider = data['provider']
+  const cover = data['cover_media']
+  const content = stringValue(data, 'content')
+  return {
+    id: stringValue(data, 'id'),
+    type: '动态',
+    title: content.length > 24 ? content.substring(0, 24) + '…' : content,
+    subtitle: stringValue(provider, 'nickname'),
+    description: content,
+    coverImage: mediaUrl(cover),
+    avatar: mediaUrl(provider['avatar_media']),
+    providerName: stringValue(provider, 'nickname'),
+    verified: false,
+    meta: numberValue(data, 'like_count').toString() + ' 赞 · ' + numberValue(data, 'comment_count').toString() + ' 评论',
+    price: '',
+    tags: [],
+    primaryAction: '查看动态',
+    secondaryAction: ''
+  }
+}
+
+function mapNewsItem(data: any): SearchResultItem {
+  const cover = data['cover_media']
+  const coverUrl = stringValue(data, 'cover_url')
+  return {
+    id: stringValue(data, 'news_id'),
+    type: '资讯',
+    title: stringValue(data, 'title'),
+    subtitle: stringValue(data, 'source_name').length > 0 ? stringValue(data, 'source_name') : stringValue(data, 'author'),
+    description: stringValue(data, 'summary'),
+    coverImage: mediaUrl(cover).length > 0 ? mediaUrl(cover) : coverUrl,
+    avatar: '',
+    providerName: stringValue(data, 'author'),
+    verified: false,
+    meta: stringValue(data, 'published_at'),
+    price: '',
+    tags: [],
+    primaryAction: '查看全文',
+    secondaryAction: ''
+  }
+}
+
+function failedSearch(message: string, code: string): SearchListResult {
+  return { ok: false, code: code, message: message, items: [], nextCursor: '', hasMore: false, total: 0 }
+}
+
+// 热门搜索词
+export function getTrendingKeywords(limit: number): Promise<TrendingKeywordResult> {
+  return requestGetOptionalAuth('/search/trending/?limit=' + limit.toString(), getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SEARCH_TRENDING_FAILED', message: businessMessage(result), keywords: [] }
+      }
+      const data = payload(result.body)
+      const source = data['items']
+      const keywords: string[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          const text = stringValue(source[i], 'display_text')
+          const keyword = text.length > 0 ? text : stringValue(source[i], 'keyword')
+          if (keyword.length > 0) {
+            keywords.push(keyword)
+          }
+        }
+      }
+      return { ok: true, code: 'SEARCH_TRENDING_LOADED', message: '热门搜索已加载', keywords: keywords }
+    } catch (error) {
+      return { ok: false, code: 'SEARCH_TRENDING_PARSE_FAILED', message: '热门搜索解析失败', keywords: [] }
+    }
+  })
+}
+
+function mapProviderList(result: HttpResult): SearchListResult {
+  const data = payload(result.body)
+  const source = data['items']
+  const items: SearchResultItem[] = []
+  if (source != null) {
+    for (let i = 0; i < source.length; i++) {
+      items.push(mapProviderItem(source[i]))
+    }
+  }
+  return {
+    ok: true,
+    code: 'SEARCH_LOADED',
+    message: '搜索完成',
+    items: items,
+    nextCursor: stringValue(data, 'next_cursor'),
+    hasMore: data['has_more'] == true,
+    total: numberValue(data, 'total')
+  }
+}
+
+function mapMomentList(result: HttpResult): SearchListResult {
+  const data = payload(result.body)
+  const source = data['items']
+  const items: SearchResultItem[] = []
+  if (source != null) {
+    for (let i = 0; i < source.length; i++) {
+      items.push(mapMomentItem(source[i]))
+    }
+  }
+  return {
+    ok: true,
+    code: 'SEARCH_LOADED',
+    message: '搜索完成',
+    items: items,
+    nextCursor: stringValue(data, 'next_cursor'),
+    hasMore: data['has_more'] == true,
+    total: numberValue(data, 'total')
+  }
+}
+
+function mapNewsList(result: HttpResult): SearchListResult {
+  const data = payload(result.body)
+  const source = data['items']
+  const items: SearchResultItem[] = []
+  if (source != null) {
+    for (let i = 0; i < source.length; i++) {
+      items.push(mapNewsItem(source[i]))
+    }
+  }
+  const total = numberValue(data, 'total')
+  return {
+    ok: true,
+    code: 'SEARCH_LOADED',
+    message: '搜索完成',
+    items: items,
+    nextCursor: '',
+    hasMore: items.length < total,
+    total: total
+  }
+}
+
+// 分类搜索：服务者/动态/资讯；服务分类后端暂未提供搜索接口
+export function searchResultItems(keyword: string, tab: string, cursor: string, limit: number): Promise<SearchListResult> {
+  if (keyword.length == 0) {
+    return new Promise<SearchListResult>((resolve) => {
+      resolve({ ok: true, code: 'SEARCH_EMPTY_KEYWORD', message: '请输入搜索关键词', items: [], nextCursor: '', hasMore: false, total: 0 })
+    })
+  }
+  if (tab == '服务') {
+    return new Promise<SearchListResult>((resolve) => {
+      resolve({ ok: true, code: 'SEARCH_SERVICE_UNSUPPORTED', message: '服务分类搜索暂未开放', items: [], nextCursor: '', hasMore: false, total: 0 })
+    })
+  }
+  let path = ''
+  if (tab == '动态') {
+    path = '/search/moments/?keyword=' + encodeURIComponent(keyword) + '&limit=' + limit.toString()
+    if (cursor.length > 0) {
+      path += '&cursor=' + encodeURIComponent(cursor)
+    }
+    return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedSearch(businessMessage(result), 'SEARCH_FAILED')
+      }
+      return mapMomentList(result)
+    })
+  }
+  if (tab == '资讯') {
+    path = '/search/news/?keyword=' + encodeURIComponent(keyword) + '&page=1&page_size=' + limit.toString()
+    return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedSearch(businessMessage(result), 'SEARCH_FAILED')
+      }
+      return mapNewsList(result)
+    })
+  }
+  if (tab == '服务者') {
+    path = '/search/providers/?keyword=' + encodeURIComponent(keyword) + '&limit=' + limit.toString()
+    if (cursor.length > 0) {
+      path += '&cursor=' + encodeURIComponent(cursor)
+    }
+    return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedSearch(businessMessage(result), 'SEARCH_FAILED')
+      }
+      return mapProviderList(result)
+    })
+  }
+  // 全部：综合搜索三个分组的预览（preview_limit 后端限定 1-5）
+  const previewLimit = limit > 0 && limit < 6 ? limit : 5
+  return requestGetOptionalAuth('/search/?keyword=' + encodeURIComponent(keyword) + '&preview_limit=' + previewLimit.toString(), getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedSearch(businessMessage(result), 'SEARCH_FAILED')
+      }
+      const data = payload(result.body)
+      const items: SearchResultItem[] = []
+      const providers = data['providers']
+      const moments = data['moments']
+      const news = data['news']
+      let total = 0
+      if (providers != null) {
+        const source = providers['items']
+        if (source != null) {
+          for (let i = 0; i < source.length; i++) {
+            items.push(mapProviderItem(source[i]))
+          }
+        }
+        total = total + numberValue(providers, 'total')
+      }
+      if (moments != null) {
+        const source = moments['items']
+        if (source != null) {
+          for (let i = 0; i < source.length; i++) {
+            items.push(mapMomentItem(source[i]))
+          }
+        }
+        total = total + numberValue(moments, 'total')
+      }
+      if (news != null) {
+        const source = news['items']
+        if (source != null) {
+          for (let i = 0; i < source.length; i++) {
+            items.push(mapNewsItem(source[i]))
+          }
+        }
+        total = total + numberValue(news, 'total')
+      }
+      return { ok: true, code: 'SEARCH_LOADED', message: '搜索完成', items: items, nextCursor: '', hasMore: false, total: total }
+    } catch (error) {
+      return failedSearch('搜索结果解析失败', 'SEARCH_PARSE_FAILED')
+    }
+  })
+}

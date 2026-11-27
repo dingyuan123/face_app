@@ -1,0 +1,417 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">收款方式</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="intro-card">
+					<text class="intro-title">管理你的收款账户</text>
+					<text class="intro-desc">提现将转入默认收款方式，账户信息仅保存脱敏展示。</text>
+				</view>
+
+				<view v-if="loading" class="empty-state">
+					<text class="empty-title">收款方式加载中</text>
+				</view>
+				<view v-else-if="methods.length == 0" class="empty-state">
+					<text class="empty-title">还没有收款方式</text>
+					<text class="empty-desc">绑定银行卡、支付宝或微信后即可提现</text>
+				</view>
+
+				<view v-else class="method-list">
+					<view v-for="method in methods" :key="method.id" class="method-card">
+						<view class="method-head">
+							<view class="method-icon" :class="methodIconClass(method.methodType)">
+								<image class="method-icon-image" :src="methodIconSrc(method.methodType)" mode="aspectFit"></image>
+							</view>
+							<view class="method-main">
+								<view class="method-name-row">
+									<text class="method-name">{{ method.methodName }}</text>
+									<view v-if="method.isDefault" class="default-pill">
+										<text class="default-text">默认</text>
+									</view>
+								</view>
+								<text class="method-display">{{ method.displayText.length > 0 ? method.displayText : method.accountNumberMasked }}</text>
+								<text class="method-status">{{ statusText(method.status, method.verificationStatus) }}</text>
+							</view>
+						</view>
+						<view class="method-actions">
+							<view v-if="!method.isDefault" class="action-button action-outline" @click="setDefault(method)">
+								<text class="action-outline-text">设为默认</text>
+							</view>
+							<view class="action-button action-danger" @click="confirmDeactivate(method)">
+								<text class="action-danger-text">停用</text>
+							</view>
+						</view>
+					</view>
+				</view>
+
+				<view class="brand-footer">
+					<text class="brand-text">FaceTo · 见面聊，安心见</text>
+				</view>
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="add-button" @click="openBind">
+				<text class="add-text">添加收款方式</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { deactivatePayoutMethodData, getPayoutMethodItemsData, setDefaultPayoutMethodData } from '../../services/service-container.uts'
+	import type { PayoutMethodActionResult, PayoutMethodItem, PayoutMethodListResult } from '../../types/models.uts'
+
+	const methods = ref<PayoutMethodItem[]>([])
+	const loading = ref(false)
+
+	onShow(() => {
+		refreshMethods()
+	})
+
+	function refreshMethods() {
+		loading.value = true
+		getPayoutMethodItemsData().then((result: PayoutMethodListResult) => {
+			loading.value = false
+			if (result.ok) {
+				const next: PayoutMethodItem[] = []
+				for (let i = 0; i < result.items.length; i++) {
+					next.push(result.items[i])
+				}
+				methods.value = next
+				return
+			}
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'none'
+			})
+		})
+	}
+
+	function methodIconSrc(type: string): string {
+		if (type == 'BANK_CARD') {
+			return '/static/ui/icon-bank-card.png'
+		}
+		if (type == 'ALIPAY') {
+			return '/static/ui/icon-alipay.png'
+		}
+		return '/static/ui/icon-wechat-pay.png'
+	}
+
+	function methodIconClass(type: string): string {
+		if (type == 'BANK_CARD') {
+			return 'method-icon-bank'
+		}
+		if (type == 'ALIPAY') {
+			return 'method-icon-alipay'
+		}
+		return 'method-icon-wechat'
+	}
+
+	function statusText(status: string, verification: string): string {
+		if (status == 'ACTIVE' && verification == 'VERIFIED') {
+			return '已启用 · 已验证'
+		}
+		if (status == 'PENDING_VERIFICATION') {
+			return '验证中'
+		}
+		return '已启用'
+	}
+
+	function setDefault(method: PayoutMethodItem) {
+		setDefaultPayoutMethodData(method.id, method.version).then((result: PayoutMethodActionResult) => {
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'none'
+			})
+			if (result.ok) {
+				refreshMethods()
+			}
+		})
+	}
+
+	function confirmDeactivate(method: PayoutMethodItem) {
+		uni.showModal({
+			title: '停用收款方式',
+			content: '停用后将不能继续用于新的提现申请，确定停用吗？',
+			confirmText: '确认停用',
+			cancelText: '取消',
+			success: (result) => {
+				if (result.confirm) {
+					deactivatePayoutMethodData(method.id, method.version).then((outcome: PayoutMethodActionResult) => {
+						uni.showToast({
+							title: outcome.message,
+							position: 'bottom',
+							icon: outcome.ok ? 'success' : 'none'
+						})
+						if (outcome.ok) {
+							refreshMethods()
+						}
+					})
+				}
+			}
+		})
+	}
+
+	function openBind() {
+		uni.navigateTo({
+			url: '/pages/payment-methods/bind'
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/wallet/wallet'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: $facetof-color-warm-background;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 150rpx;
+	}
+
+	.nav-bar {
+		height: 128rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFF9F5;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-icon {
+		font-size: 60rpx;
+		color: #253047;
+	}
+
+	.nav-title {
+		font-size: 42rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.intro-card {
+		margin: 22rpx 32rpx 0;
+		padding: 28rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.intro-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.intro-desc {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.empty-state {
+		margin: 28rpx 32rpx 0;
+		padding: 70rpx 30rpx;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 28rpx;
+	}
+
+	.empty-title {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.empty-desc {
+		margin-top: 12rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.method-list {
+		margin: 22rpx 32rpx 0;
+	}
+
+	.method-card {
+		margin-bottom: 18rpx;
+		padding: 28rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.method-head {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.method-icon {
+		width: 78rpx;
+		height: 78rpx;
+		align-items: center;
+		justify-content: center;
+		border-radius: 22rpx;
+	}
+
+	.method-icon-bank {
+		background-color: #EAF0FF;
+	}
+
+	.method-icon-alipay {
+		background-color: #EAF7FF;
+	}
+
+	.method-icon-wechat {
+		background-color: #EAF9F3;
+	}
+
+	.method-icon-image {
+		width: 38rpx;
+		height: 38rpx;
+	}
+
+	.method-main {
+		flex: 1;
+		margin-left: 18rpx;
+	}
+
+	.method-name-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.method-name {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.default-pill {
+		margin-left: 12rpx;
+		padding: 5rpx 12rpx;
+		background-color: #FFF0F2;
+		border-radius: 999rpx;
+	}
+
+	.default-text {
+		font-size: 20rpx;
+		color: $facetof-color-primary;
+	}
+
+	.method-display {
+		margin-top: 8rpx;
+		font-size: 26rpx;
+		color: #4B5563;
+	}
+
+	.method-status {
+		margin-top: 6rpx;
+		font-size: 21rpx;
+		color: #A1958F;
+	}
+
+	.method-actions {
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 22rpx;
+	}
+
+	.action-button {
+		height: 62rpx;
+		padding: 0 24rpx;
+		align-items: center;
+		justify-content: center;
+		border-radius: 999rpx;
+	}
+
+	.action-outline {
+		margin-right: 16rpx;
+		border: 1rpx solid #D8CECA;
+	}
+
+	.action-danger {
+		border: 1rpx solid #FFD1D8;
+	}
+
+	.action-outline-text,
+	.action-danger-text {
+		font-size: 23rpx;
+		color: #6D625D;
+	}
+
+	.brand-footer {
+		margin-top: 28rpx;
+		align-items: center;
+	}
+
+	.brand-text {
+		font-size: 20rpx;
+		color: #C2B7B2;
+	}
+
+	.action-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		padding: 18rpx 32rpx;
+		padding-bottom: calc(18rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 1rpx solid #F5DED5;
+	}
+
+	.add-button {
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: $facetof-color-primary;
+		border-radius: 24rpx;
+	}
+
+	.add-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+</style>

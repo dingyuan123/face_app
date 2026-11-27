@@ -1,9 +1,10 @@
 <template>
-	<scroll-view class="page" direction="vertical" :show-scrollbar="false">
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">我的优惠券</text>
 				<view class="nav-placeholder"></view>
@@ -11,23 +12,36 @@
 
 			<view class="coupon-tabs">
 				<view
-					v-for="tab in tabs"
-					:key="tab"
+					v-for="(label, index) in tabLabels"
+					:key="label"
 					class="coupon-tab-item"
-					:class="activeTab == tab ? 'coupon-tab-item-active' : ''"
-					@click="changeTab(tab)"
+					:class="activeIndex == index ? 'coupon-tab-item-active' : ''"
+					@click="changeTab(index)"
 				>
-					<text class="coupon-tab-text" :class="activeTab == tab ? 'coupon-tab-text-active' : ''">{{ tab }}</text>
-					<view v-if="activeTab == tab" class="coupon-tab-indicator"></view>
+					<text class="coupon-tab-text" :class="activeIndex == index ? 'coupon-tab-text-active' : ''">{{ label }}</text>
+					<view v-if="activeIndex == index" class="coupon-tab-indicator"></view>
 				</view>
 			</view>
 
 			<view class="notice-row">
-				<text class="notice-text">{{ activeTab == '可用 3' ? '好好见面，优惠相伴' : '已过期优惠券不可使用' }}</text>
-				<text class="notice-count">{{ activeTab == '可用 3' ? '共 3 张可用' : '共 3 张已过期' }}</text>
+				<text class="notice-text">{{ activeIndex == 2 ? '已过期优惠券不可使用' : '好好见面，优惠相伴' }}</text>
+				<text class="notice-count">共 {{ total }} 张</text>
 			</view>
 
-			<view class="coupon-list">
+			<view v-if="loading && coupons.length == 0" class="loading-state">
+				<text class="loading-text">优惠券加载中...</text>
+			</view>
+			<view v-else-if="loadError.length > 0" class="loading-state">
+				<text class="loading-text">{{ loadError }}</text>
+				<view class="retry-button" @click="loadList">
+					<text class="retry-text">重新加载</text>
+				</view>
+			</view>
+			<view v-else-if="coupons.length == 0" class="loading-state">
+				<text class="loading-text">{{ activeIndex == 2 ? '没有已过期的优惠券' : '暂无优惠券' }}</text>
+			</view>
+
+			<view v-if="coupons.length > 0" class="coupon-list">
 				<view v-for="coupon in coupons" :key="coupon.id" class="coupon-card" :class="coupon.status == '已过期' ? 'coupon-card-expired' : ''">
 					<view class="coupon-top">
 						<view class="coupon-amount">
@@ -57,30 +71,112 @@
 			</view>
 
 			<view class="policy-note">
-				<text class="policy-icon">ⓘ</text>
+				<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<view class="policy-copy">
-					<text class="policy-text">券面内容仅为设计示例，非平台已确认政策。</text>
-					<text class="policy-text">实际优惠与使用规则以订单页展示为准。</text>
+					<text class="policy-text">优惠券状态与有效期以服务端数据为准。</text>
+					<text class="policy-text">实际优惠与使用规则以订单结算页展示为准。</text>
 				</view>
 			</view>
 
-			<text class="brand-footer">FaceTo · 见面聊，安心见</text>
 			<view class="bottom-space"></view>
 		</view>
-	</scroll-view>
+		</scroll-view>
+
+		<view class="footer-bar">
+			<text class="brand-footer">FaceTo · 见面聊，安心见</text>
+		</view>
+	</view>
 </template>
 
 <script setup lang="uts">
-	import { getCouponItems } from '../../services/service-container.uts'
-	import type { CouponItem } from '../../types/models.uts'
+	import { claimCouponData, getCouponsData } from '../../services/service-container.uts'
+	import type { CouponClaimResult, CouponData, CouponItem, CouponListResult } from '../../types/models.uts'
 
-	const tabs = ['可用 3', '已过期 3']
-	const activeTab = ref('可用 3')
-	const coupons = ref<CouponItem[]>(getCouponItems('可用'))
+	const tabLabels = ref<string[]>(['可用', '已使用', '已过期'])
+	const statusList = ['AVAILABLE', 'USED', 'EXPIRED']
+	const activeIndex = ref(0)
+	const coupons = ref<CouponItem[]>([])
+	const total = ref(0)
+	const loading = ref(false)
+	const loadError = ref('')
 
-	function changeTab(tab: string) {
-		activeTab.value = tab
-		coupons.value = getCouponItems(tab.indexOf('已过期') >= 0 ? '已过期' : '可用')
+	onLoad((options) => {
+		let templateNo = ''
+		if (options != null) {
+			const value = options['templateNo'] as string
+			if (value != null && value.length > 0) {
+				templateNo = decodeURIComponent(value)
+			}
+		}
+		if (templateNo.length > 0) {
+			// 活动/分享入口携带 template_no：进入即领取，领取结果提示后刷新列表
+			claimCouponData(templateNo).then((result: CouponClaimResult) => {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: result.ok ? 'success' : 'error'
+				})
+				loadList()
+			})
+			return
+		}
+		loadList()
+	})
+
+	function moneyText(minor: number): string {
+		return '¥' + (minor / 100).toFixed(2)
+	}
+
+	function dateOnly(value: string): string {
+		return value.length >= 10 ? value.substring(0, 10) : value
+	}
+
+	function toCouponItem(data: CouponData): CouponItem {
+		const threshold = data.minSpendAmountMinor > 0 ? '满 ' + moneyText(data.minSpendAmountMinor) + ' 可用' : '无门槛'
+		const scope = data.scopeTypeText.length > 0 ? (data.scopeValue.length > 0 ? data.scopeTypeText + ' · ' + data.scopeValue : data.scopeTypeText) : '全场通用'
+		return {
+			id: data.couponNo,
+			amount: moneyText(data.discountAmountMinor),
+			threshold: threshold,
+			title: data.name.length > 0 ? data.name : '优惠券',
+			scope: scope,
+			dateRange: dateOnly(data.validFrom) + ' 至 ' + dateOnly(data.validTo),
+			status: data.statusText.length > 0 ? data.statusText : '可使用'
+		}
+	}
+
+	function loadList() {
+		loading.value = true
+		loadError.value = ''
+		getCouponsData(statusList[activeIndex.value], 1, 50).then((result: CouponListResult) => {
+			loading.value = false
+			if (!result.ok) {
+				loadError.value = result.message
+				return
+			}
+			const items: CouponItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				items.push(toCouponItem(result.items[i]))
+			}
+			coupons.value = items
+			total.value = result.total
+			const labels: string[] = []
+			for (let i = 0; i < statusList.length; i++) {
+				const name = i == 0 ? '可用' : (i == 1 ? '已使用' : '已过期')
+				labels.push(i == activeIndex.value ? name + ' ' + result.total.toString() : name)
+			}
+			tabLabels.value = labels
+		})
+	}
+
+	function changeTab(index: number) {
+		if (activeIndex.value == index) {
+			return
+		}
+		activeIndex.value = index
+		coupons.value = []
+		total.value = 0
+		loadList()
 	}
 
 	function goBack() {
@@ -100,6 +196,19 @@
 		flex: 1;
 		min-height: 0;
 		padding-top: var(--uni-safe-area-inset-top);
+		background-color: $facetof-color-warm-background;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.footer-bar {
+		padding: 18rpx 0;
+		padding-bottom: calc(18rpx + var(--uni-safe-area-inset-bottom));
+		align-items: center;
+		justify-content: center;
 		background-color: $facetof-color-warm-background;
 	}
 
@@ -317,6 +426,34 @@
 		font-size: 24rpx;
 		font-weight: 600;
 		color: #253047;
+	}
+
+	.loading-state {
+		margin: 40rpx 32rpx 0;
+		padding: 60rpx 30rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.loading-text {
+		font-size: 26rpx;
+		color: #8D817B;
+		text-align: center;
+	}
+
+	.retry-button {
+		margin-top: 22rpx;
+		padding: 16rpx 46rpx;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.retry-text {
+		font-size: 25rpx;
+		font-weight: 600;
+		color: #FFFFFF;
 	}
 
 	.policy-note {

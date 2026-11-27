@@ -1,4 +1,5 @@
 import {
+  HomeCacheData,
   HomeFeedItem,
   HomeFeedPageResult,
   ProviderOptionItem
@@ -8,12 +9,14 @@ import {
   businessMessage,
   numberValue,
   payload,
-  requestGet,
+  requestPost,
+  requestPostOptionalAuth,
   stringValue,
   HttpResult
 } from './api-client.uts'
 import { getAccessToken } from '../state/session-state.uts'
 import { API_CONFIG } from './api-config.uts'
+import { loadCacheJson, saveCacheJson } from './cache-store.uts'
 
 function cursorFromUri(value: string): string {
   const marker = 'cursor='
@@ -102,6 +105,8 @@ function mapHomeItem(item: any, categoryOptions: ProviderOptionItem[]): HomeFeed
     serviceName: serviceName.length > 0 ? serviceName : '可预约服务',
     price: servicePrice.length > 0 ? servicePrice : '价格待定',
     online: stringValue(item, 'online_status') == 'ONLINE',
+    // 后端 viewer_state.is_favorited：未登录固定 false，登录后为真实收藏状态
+    favorited: item['viewer_state'] != null && item['viewer_state']['is_favorited'] == true,
     // 开发环境后端返回 MOCK_PASSED，与真实认证通过一样展示认证标签。
     verified: realNameStatus == 'PASSED' || realNameStatus == 'APPROVED' || realNameStatus == 'MOCK_PASSED',
     coverLabel: serviceName.length > 0 ? serviceName : stringValue(provider, 'nickname'),
@@ -116,22 +121,31 @@ export function getHomeFeedPage(
   cursor: string,
   limit: number,
   sort: string,
-  categoryOptions: ProviderOptionItem[]
+  categoryOptions: ProviderOptionItem[],
+  latitude: number = 0,
+  longitude: number = 0
 ): Promise<HomeFeedPageResult> {
-  let path = '/home/feed/?limit=' + limit.toString()
+  const body: any = {
+    limit: limit
+  }
   if (categoryCode.length > 0) {
-    path += '&category_code=' + encodeURIComponent(categoryCode)
+    body['category_code'] = categoryCode
   }
   if (cityCode.length > 0) {
-    path += '&city_code=' + encodeURIComponent(cityCode)
+    body['city_code'] = cityCode
   }
   if (cursor.length > 0) {
-    path += '&cursor=' + encodeURIComponent(cursor)
+    body['cursor'] = cursor
   }
   if (sort.length > 0) {
-    path += '&sort=' + encodeURIComponent(sort)
+    body['sort'] = sort
   }
-  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+  if (latitude != 0 && longitude != 0) {
+    body['latitude'] = latitude
+    body['longitude'] = longitude
+    body['coordinate_system'] = 'GCJ02'
+  }
+  return requestPostOptionalAuth('/home/feed/', body, 'faceto-home-feed-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
       return {
         ok: false,
@@ -169,4 +183,71 @@ export function getHomeFeedPage(
       previous: stringValue(data, 'previous')
     }
   })
+}
+
+// ============ 首页缓存（缓存优先渲染，接口返回后覆盖） ============
+
+const HOME_CACHE_KEY = 'faceto.cache.home'
+
+function cacheStringArray(source: any, key: string): string[] {
+  const result: string[] = []
+  if (source == null) {
+    return result
+  }
+  const raw = source[key]
+  if (raw == null) {
+    return result
+  }
+  for (let i = 0; i < raw.length; i++) {
+    result.push(raw[i].toString())
+  }
+  return result
+}
+
+function homeItemFromCache(data: any): HomeFeedItem {
+  return {
+    id: stringValue(data, 'id'),
+    providerId: stringValue(data, 'providerId'),
+    providerName: stringValue(data, 'providerName'),
+    providerAvatar: stringValue(data, 'providerAvatar'),
+    headline: stringValue(data, 'headline'),
+    description: stringValue(data, 'description'),
+    categoryName: stringValue(data, 'categoryName'),
+    age: numberValue(data, 'age'),
+    distance: stringValue(data, 'distance'),
+    serviceName: stringValue(data, 'serviceName'),
+    price: stringValue(data, 'price'),
+    online: data['online'] == true,
+    verified: data['verified'] == true,
+    favorited: data['favorited'] == true,
+    coverLabel: stringValue(data, 'coverLabel'),
+    coverImages: cacheStringArray(data, 'coverImages')
+  }
+}
+
+export function saveHomeCache(labels: string[], items: HomeFeedItem[]) {
+  saveCacheJson(HOME_CACHE_KEY, JSON.stringify({ labels: labels, items: items }))
+}
+
+export function loadHomeCache(): HomeCacheData | null {
+  const json = loadCacheJson(HOME_CACHE_KEY)
+  if (json.length == 0) {
+    return null
+  }
+  try {
+    const obj = JSON.parse(json)
+    if (obj == null) {
+      return null
+    }
+    const items: HomeFeedItem[] = []
+    const rawItems = obj['items']
+    if (rawItems != null) {
+      for (let i = 0; i < rawItems.length; i++) {
+        items.push(homeItemFromCache(rawItems[i]))
+      }
+    }
+    return { labels: cacheStringArray(obj, 'labels'), items: items }
+  } catch (error) {
+    return null
+  }
 }

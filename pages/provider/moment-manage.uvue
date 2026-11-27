@@ -3,11 +3,11 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">动态管理</text>
 				<view class="publish-button" @click="publishMoment">
-					<text class="publish-plus">＋</text>
+					<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 					<text class="publish-text">发布动态</text>
 				</view>
 			</view>
@@ -58,6 +58,9 @@
 						<view class="moment-copy">
 							<view class="moment-head">
 								<text class="moment-title">{{ moment.title }}</text>
+								<view v-if="moment.type == 'VIDEO'" class="moment-type">
+									<text class="moment-type-text">视频</text>
+								</view>
 								<view class="moment-status" :class="statusClass(moment.statusCode)">
 									<text class="moment-status-text" :class="statusTextClass(moment.statusCode)">{{ moment.status }}</text>
 								</view>
@@ -402,6 +405,19 @@
 		font-weight: 700;
 		line-height: 38rpx;
 		color: #253047;
+	}
+
+	.moment-type {
+		margin-right: 10rpx;
+		padding: 4rpx 14rpx;
+		background-color: #FFF0EE;
+		border-radius: 16rpx;
+	}
+
+	.moment-type-text {
+		font-size: 20rpx;
+		font-weight: 600;
+		color: #FD5A6B;
 	}
 
 	.moment-status {

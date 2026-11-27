@@ -1,0 +1,50 @@
+<template>
+	<image
+		class="app-image"
+		:src="failed ? fallbackSrc : src"
+		:mode="mode"
+		:class="loaded ? 'app-image-loaded' : ''"
+		@load="onLoad"
+		@error="onError"
+	></image>
+</template>
+
+<script setup lang="uts">
+	const props = defineProps({
+		src: {
+			type: String,
+			default: ''
+		},
+		mode: {
+			type: String,
+			default: 'aspectFill'
+		},
+		fallbackSrc: {
+			type: String,
+			default: '/static/brand/app-logo.png'
+		}
+	})
+
+	const loaded = ref(false)
+	const failed = ref(false)
+
+	function onLoad() {
+		loaded.value = true
+	}
+
+	function onError() {
+		failed.value = true
+	}
+</script>
+
+<style lang="scss">
+	.app-image {
+		opacity: 0.35;
+		transition: opacity 0.35s ease;
+		background-color: #F7EFEA;
+	}
+
+	.app-image-loaded {
+		opacity: 1;
+	}
+</style>

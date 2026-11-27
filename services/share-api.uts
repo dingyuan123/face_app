@@ -1,0 +1,88 @@
+// 分享海报接口：拉取海报文案、封面、用户信息、主页码和分享链接。
+import { SharePosterData, SharePosterResult } from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+function tagList(source: any): string[] {
+  const result: string[] = []
+  if (source == null) {
+    return result
+  }
+  const raw = source['interest_tags']
+  if (raw == null) {
+    return result
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const text = raw[i].toString()
+    if (text.length > 0) {
+      result.push(text)
+    }
+  }
+  return result
+}
+
+// 路径常量：后端上线后如路径不同只需改这一行
+export const SHARE_POSTER_PATH = '/users/me/share-poster/'
+
+export function getSharePosterData(): Promise<SharePosterResult> {
+  return requestGet(SHARE_POSTER_PATH, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'SHARE_POSTER_FAILED', message: businessMessage(result), poster: null }
+      }
+      const data = payload(result.body)
+      const share = data['share']
+      return {
+        ok: true,
+        code: 'SHARE_POSTER_LOADED',
+        message: '海报数据已加载',
+        poster: {
+          brandName: stringValue(data, 'brand_name'),
+          brandLabel: stringValue(data, 'brand_label'),
+          sloganLine1: stringValue(data, 'slogan_line_1'),
+          sloganLine2: stringValue(data, 'slogan_line_2'),
+          sloganSubtitle: stringValue(data, 'slogan_subtitle'),
+          coverUrl: mediaUrl(data['cover']),
+          nickname: stringValue(data, 'nickname'),
+          age: numberValue(data, 'age'),
+          city: stringValue(data, 'city'),
+          signature: stringValue(data, 'signature'),
+          interestTags: tagList(data),
+          profileUrl: stringValue(data, 'profile_url'),
+          qrImageUrl: stringValue(data, 'qr_image_url'),
+          cardFooter: stringValue(data, 'card_footer'),
+          bottomSlogan: stringValue(data, 'bottom_slogan'),
+          shareLink: stringValue(share, 'link_url'),
+          shareTitle: stringValue(share, 'title'),
+          shareDescription: stringValue(share, 'description')
+        }
+      }
+    } catch (error) {
+      return { ok: false, code: 'SHARE_POSTER_PARSE_FAILED', message: '海报数据解析失败', poster: null }
+    }
+  })
+}

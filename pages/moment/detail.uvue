@@ -1,6 +1,20 @@
 <template>
 	<view class="page">
+		<view v-if="loading && moments.length == 0" class="detail-state">
+			<text class="detail-state-title">动态加载中</text>
+			<text class="detail-state-desc">正在获取动态详情</text>
+		</view>
+
+		<view v-else-if="moments.length == 0" class="detail-state">
+			<text class="detail-state-title">暂时无法查看动态</text>
+			<text class="detail-state-desc">{{ loadError.length > 0 ? loadError : '动态可能已下线，请返回重试' }}</text>
+			<view class="detail-back-button" @click="goBack">
+				<text class="detail-back-text">返回动态</text>
+			</view>
+		</view>
+
 		<swiper
+			v-else
 			class="moment-swiper"
 			:current="currentMoment"
 			:vertical="true"
@@ -27,29 +41,43 @@
 						@click="togglePlay"
 						@play="onVideoPlay"
 					></video>
+					<scroll-view v-else-if="item.mediaUrls.length > 0" class="media-scroll" direction="horizontal" :show-scrollbar="false">
+						<view class="media-track">
+							<image
+								v-for="(mediaUrl, mediaIndex) in item.mediaUrls"
+								:key="item.id + '-' + mediaIndex"
+								class="media-page"
+								:src="mediaUrl"
+								mode="aspectFill"
+							></image>
+						</view>
+					</scroll-view>
 					<image v-else class="video-cover" :src="item.coverImage" mode="aspectFill"></image>
 					<view class="video-shade"></view>
 					<view class="media-tap-layer" @click.stop="togglePlay"></view>
 
 					<view class="topbar">
 						<view class="circle-button" @click="goBack">
-							<text class="circle-icon">‹</text>
+							<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 						</view>
 						<text class="topbar-title">动态</text>
 						<view class="circle-button" @click="openMore">
-							<text class="circle-icon">···</text>
+							<image class="ui-icon" src="/static/ui/icon-more.png" mode="aspectFit" style="width: 42rpx; height: 42rpx;"></image>
 						</view>
 					</view>
 
 					<view class="right-actions">
 						<view class="author-action" @click="followAuthor">
-							<image class="author-avatar" :src="item.avatar" mode="aspectFill"></image>
+							<image v-if="item.avatar.length > 0" class="author-avatar" :src="item.avatar" mode="aspectFill"></image>
+							<view v-else class="author-avatar fallback-author-avatar">
+								<text class="fallback-author-text">{{ providerInitial(item.providerName) }}</text>
+							</view>
 							<view class="follow-dot">
-								<text class="follow-dot-text">＋</text>
+								<image class="ui-icon follow-dot-icon" :src="item.followed ? '/static/ui/icon-check.png' : '/static/ui/icon-add.png'" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 							</view>
 						</view>
 						<view class="action-item" @click="toggleLike">
-							<text class="action-symbol">{{ liked ? '♥' : '♡' }}</text>
+							<image class="action-heart-image" :src="item.liked ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
 							<text class="action-count">{{ formatCount(item.likeCount) }}</text>
 						</view>
 						<view class="action-item" @click="openComments">
@@ -57,14 +85,14 @@
 							<text class="action-count">{{ item.commentCount }}</text>
 						</view>
 						<view class="action-item" @click="shareMoment">
-							<text class="action-symbol">↑</text>
+							<image class="ui-icon" src="/static/ui/icon-share.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 							<text class="action-count">分享</text>
 						</view>
-						<view class="action-item" @click="openService(item.serviceId)">
+						<view v-if="item.serviceId.length > 0" class="action-item" @click="openService(item.serviceId)">
 							<text class="action-symbol">▤</text>
 							<text class="action-count">服务</text>
 						</view>
-						<view class="action-item sound" @click="toggleSound">
+						<view v-if="item.videoUrl.length > 0" class="action-item sound" @click="toggleSound">
 							<text class="action-symbol">{{ muted ? '♩' : '♫' }}</text>
 							<text class="action-count">原声</text>
 						</view>
@@ -73,23 +101,23 @@
 					<view class="video-info">
 						<view class="author-line">
 							<text class="author-name">{{ item.providerName }}</text>
-							<view class="verified-tag">
-								<text class="verified-text">✓ 实名认证</text>
+							<view v-if="item.verified" class="verified-tag">
+								<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">实名认证</text></view>
 							</view>
 						</view>
 						<text class="moment-title">{{ item.title }}</text>
 						<text class="moment-description">{{ item.description }}</text>
-						<text class="hashtags">#{{ item.hashtags.join(' #') }}</text>
-						<view class="location-row">
-							<text class="location-icon">⌖</text>
+						<text v-if="item.hashtags.length > 0" class="hashtags">#{{ item.hashtags.join(' #') }}</text>
+						<view v-if="item.location.length > 0" class="location-row">
+							<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 							<text class="location-text">{{ item.location }}</text>
 						</view>
 
-						<view class="service-link" @click="openService(item.serviceId)">
+						<view v-if="item.serviceId.length > 0" class="service-link" @click="openService(item.serviceId)">
 							<view class="service-link-main">
-								<text class="service-link-title">台球助教 · 新手体验</text>
-								<text class="service-link-meta">60 分钟 · 线下陪练</text>
-								<text class="service-link-price">¥68</text>
+								<text class="service-link-title">{{ item.serviceTitle }}</text>
+								<text v-if="item.serviceMeta.length > 0" class="service-link-meta">{{ item.serviceMeta }}</text>
+								<text v-if="item.servicePrice.length > 0" class="service-link-price">{{ item.servicePrice }}</text>
 							</view>
 							<view class="service-link-button">
 								<text class="service-link-button-text">查看服务</text>
@@ -97,7 +125,7 @@
 						</view>
 					</view>
 
-					<view class="sound-tip">
+					<view v-if="item.videoUrl.length > 0" class="sound-tip">
 						<text class="sound-tip-text">默认静音 · 点击开启声音</text>
 						<view class="sound-button" @click="toggleSound">
 							<text class="sound-button-text">{{ muted ? '⌁' : '♫' }}</text>
@@ -106,27 +134,274 @@
 				</view>
 			</swiper-item>
 		</swiper>
+
+		<view v-if="showComments" class="comments-overlay" @click="closeComments">
+			<view class="comments-panel" @click.stop="noop">
+				<view class="comments-head">
+					<text class="comments-title">评论</text>
+					<view class="comments-close" @click="closeComments">
+						<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
+					</view>
+				</view>
+				<scroll-view class="comments-scroll" direction="vertical" :show-scrollbar="false">
+					<view v-if="commentsLoading" class="comments-state">
+						<text class="comments-state-text">评论加载中</text>
+					</view>
+					<view v-else-if="commentsError.length > 0" class="comments-state">
+						<text class="comments-state-text">{{ commentsError }}</text>
+					</view>
+					<view v-else-if="comments.length == 0" class="comments-state">
+						<text class="comments-state-text">还没有评论，来聊两句吧</text>
+					</view>
+					<view v-else>
+						<view v-for="comment in comments" :key="comment.id" class="comment-item">
+							<view class="comment-avatar">
+								<text class="comment-avatar-text">{{ commentInitial(comment.userPublicId) }}</text>
+							</view>
+							<view class="comment-main">
+								<view class="comment-name-row">
+									<text class="comment-name">{{ commentAuthor(comment.userPublicId) }}</text>
+									<view v-if="canDeleteComment(comment)" class="comment-delete" @click="removeComment(comment)">
+										<text class="comment-delete-text">删除</text>
+									</view>
+								</view>
+								<text class="comment-content">{{ comment.content }}</text>
+								<text class="comment-time">{{ comment.createdAt }}</text>
+							</view>
+						</view>
+					</view>
+				</scroll-view>
+				<view class="comment-input-bar">
+					<input
+						class="comment-input"
+						v-model="commentText"
+						maxlength="1000"
+						placeholder="友善评论，最多 1000 字"
+						placeholder-class="comment-placeholder"
+					/>
+					<view class="comment-submit" @click="submitComment">
+						<text class="comment-submit-text">发送</text>
+					</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
-	import { getMomentFeed } from '../../services/service-container.uts'
-	import type { MomentDetail } from '../../types/models.uts'
+	import {
+		addMomentComment,
+		deleteMomentComment,
+		getMomentComments,
+		getPublicMomentDetail,
+		getPublicMomentNeighbors,
+		setMomentLiked,
+		setUserFollowing
+	} from '../../services/service-container.uts'
+	import type {
+		ActionOutcome,
+		FollowActionResult,
+		MomentCommentActionResult,
+		MomentCommentItem,
+		MomentCommentListResult,
+		MomentLikeResult,
+		PublicMomentDetail,
+		PublicMomentDetailResult,
+		PublicMomentNeighborsResult
+	} from '../../types/models.uts'
 	import { requireAccount, MOMENT_DETAIL_ROUTE } from '../../router/route-guard.uts'
+	import { sessionState } from '../../state/session-state.uts'
 
-	const moments = ref<MomentDetail[]>(getMomentFeed())
+	const moments = ref<PublicMomentDetail[]>([])
 	const currentMoment = ref(0)
+	const loading = ref(false)
+	const loadError = ref('')
 	const paused = ref(false)
 	const muted = ref(true)
-	const liked = ref(false)
+	const hasPrevious = ref(false)
+	const hasNext = ref(false)
+	const requestedMomentId = ref('')
+	const selectedTab = ref('RECOMMENDED')
+	const categoryCode = ref('')
+	const cityCode = ref('')
+	const keyword = ref('')
+	const sort = ref('NEWEST')
+	const showComments = ref(false)
+	const comments = ref<MomentCommentItem[]>([])
+	const commentsLoading = ref(false)
+	const commentsError = ref('')
+	const commentText = ref('')
+	const commentsBusy = ref(false)
+	const likeBusy = ref(false)
+	const followBusy = ref(false)
 	const videoContexts = new Map<string, VideoContext>()
+
+	onLoad((options) => {
+		if (options == null) {
+			return
+		}
+		const momentId = options['momentId'] as string
+		if (momentId != null && momentId.length > 0) {
+			requestedMomentId.value = decodeURIComponent(momentId)
+		}
+		const tab = options['tab'] as string
+		if (tab != null && tab.length > 0) {
+			selectedTab.value = decodeURIComponent(tab)
+		}
+		const category = options['categoryCode'] as string
+		if (category != null && category.length > 0) {
+			categoryCode.value = decodeURIComponent(category)
+		}
+		const city = options['cityCode'] as string
+		if (city != null && city.length > 0) {
+			cityCode.value = decodeURIComponent(city)
+		}
+		const searchKeyword = options['keyword'] as string
+		if (searchKeyword != null && searchKeyword.length > 0) {
+			keyword.value = decodeURIComponent(searchKeyword)
+		}
+		const sortValue = options['sort'] as string
+		if (sortValue != null && sortValue.length > 0) {
+			sort.value = decodeURIComponent(sortValue)
+		}
+		refreshInitialMoment()
+	})
+
+	function refreshInitialMoment() {
+		if (requestedMomentId.value.length == 0) {
+			loadError.value = '缺少动态标识'
+			moments.value = []
+			return
+		}
+		loading.value = true
+		loadError.value = ''
+		getPublicMomentDetail(requestedMomentId.value).then((detailResult: PublicMomentDetailResult) => {
+			if (!detailResult.ok || detailResult.moment == null) {
+				loading.value = false
+				loadError.value = detailResult.message
+				moments.value = []
+				return
+			}
+			const current = detailResult.moment as PublicMomentDetail
+			getPublicMomentNeighbors(
+				requestedMomentId.value,
+				selectedTab.value,
+				categoryCode.value,
+				cityCode.value,
+				keyword.value,
+				sort.value
+			).then((neighborResult: PublicMomentNeighborsResult) => {
+				loading.value = false
+				if (!neighborResult.ok) {
+					moments.value = [current]
+					currentMoment.value = 0
+					hasPrevious.value = false
+					hasNext.value = false
+					return
+				}
+				applyNeighbors(neighborResult, current)
+			})
+		})
+	}
+
+	function applyNeighbors(result: PublicMomentNeighborsResult, fallbackCurrent: PublicMomentDetail) {
+		const list: PublicMomentDetail[] = []
+		const previous = result.previous
+		if (previous != null) {
+			list.push(previous)
+		}
+		const current = result.current
+		if (current != null) {
+			list.push(current)
+		} else {
+			list.push(fallbackCurrent)
+		}
+		const next = result.next
+		if (next != null) {
+			list.push(next)
+		}
+		moments.value = list
+		hasPrevious.value = result.hasPrevious
+		hasNext.value = result.hasNext
+		let index = 0
+		for (let i = 0; i < list.length; i++) {
+			if (list[i].id == requestedMomentId.value) {
+				index = i
+				break
+			}
+		}
+		currentMoment.value = index
+		paused.value = false
+	}
+
+	function loadBoundaryNeighbors() {
+		const id = currentId()
+		if (id.length == 0 || loading.value) {
+			return
+		}
+		loading.value = true
+		getPublicMomentNeighbors(
+			id,
+			selectedTab.value,
+			categoryCode.value,
+			cityCode.value,
+			keyword.value,
+			sort.value
+		).then((result: PublicMomentNeighborsResult) => {
+			loading.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const current = result.current
+			if (current == null) {
+				return
+			}
+			requestedMomentId.value = id
+			applyNeighbors(result, current)
+		})
+	}
 
 	function onMomentChange(event: any) {
 		const previous = currentMoment.value
 		releaseVideo(previous)
 		currentMoment.value = event.detail.current
-		liked.value = false
+		showComments.value = false
+		comments.value = []
+		commentsError.value = ''
 		paused.value = false
+		if ((currentMoment.value == 0 && hasPrevious.value) || (currentMoment.value >= moments.value.length - 1 && hasNext.value)) {
+			loadBoundaryNeighbors()
+		}
+	}
+
+	function providerInitial(name: string): string {
+		if (name.length == 0) {
+			return '见'
+		}
+		return name.substring(0, 1)
+	}
+
+	function commentInitial(userId: string): string {
+		if (userId.length == 0) {
+			return '评'
+		}
+		return userId.substring(0, 1).toUpperCase()
+	}
+
+	function commentAuthor(userId: string): string {
+		if (sessionState.loggedIn && userId == sessionState.userId && sessionState.displayName.length > 0) {
+			return sessionState.displayName
+		}
+		return '用户 ' + userId.substring(0, 4)
+	}
+
+	function canDeleteComment(comment: MomentCommentItem): boolean {
+		return sessionState.loggedIn && comment.userPublicId == sessionState.userId
 	}
 
 	function formatCount(count: number): string {
@@ -141,6 +416,60 @@
 			return moments.value[currentMoment.value].id
 		}
 		return ''
+	}
+
+	// 显式构造新对象再整体替换数组：同引用修改在部分平台不触发渲染
+	function momentWithLike(item: PublicMomentDetail, liked: boolean, likeCount: number): PublicMomentDetail {
+		return {
+			id: item.id,
+			providerId: item.providerId,
+			providerName: item.providerName,
+			avatar: item.avatar,
+			verified: item.verified,
+			title: item.title,
+			content: item.content,
+			description: item.description,
+			coverImage: item.coverImage,
+			mediaUrls: item.mediaUrls,
+			videoUrl: item.videoUrl,
+			categoryCode: item.categoryCode,
+			hashtags: item.hashtags,
+			location: item.location,
+			likeCount: likeCount,
+			commentCount: item.commentCount,
+			liked: liked,
+			followed: item.followed,
+			shareCount: item.shareCount,
+			viewCount: item.viewCount,
+			serviceId: item.serviceId,
+			serviceTitle: item.serviceTitle,
+			serviceMeta: item.serviceMeta,
+			servicePrice: item.servicePrice,
+			version: item.version,
+			publishedAt: item.publishedAt
+		}
+	}
+
+	function momentWithFollow(item: PublicMomentDetail, followed: boolean): PublicMomentDetail {
+		const copy = momentWithLike(item, item.liked, item.likeCount)
+		copy.followed = followed
+		return copy
+	}
+
+	function replaceMoment(momentId: string, next: PublicMomentDetail) {
+		const items: PublicMomentDetail[] = []
+		for (let i = 0; i < moments.value.length; i++) {
+			const entry = moments.value[i]
+			items.push(entry.id == momentId ? next : entry)
+		}
+		moments.value = items
+	}
+
+	function currentMomentData(): PublicMomentDetail | null {
+		if (currentMoment.value < moments.value.length) {
+			return moments.value[currentMoment.value]
+		}
+		return null
 	}
 
 	function goBack() {
@@ -185,19 +514,18 @@
 	}
 
 	function togglePlay() {
-		const item = moments.value[currentMoment.value]
-		if (item.videoUrl.length > 0) {
-			const context = getVideoContext(currentMoment.value)
-			if (paused.value) {
-				context.play()
-				paused.value = false
-			} else {
-				context.pause()
-				paused.value = true
-			}
+		const item = currentMomentData()
+		if (item == null || item.videoUrl.length == 0) {
 			return
 		}
-		paused.value = !paused.value
+		const context = getVideoContext(currentMoment.value)
+		if (paused.value) {
+			context.play()
+			paused.value = false
+		} else {
+			context.pause()
+			paused.value = true
+		}
 	}
 
 	function toggleSound() {
@@ -210,33 +538,177 @@
 	}
 
 	function followAuthor() {
-		if (!requireAccount('follow-moment-author', MOMENT_DETAIL_ROUTE, currentId())) {
+		const item = currentMomentData()
+		if (item == null || followBusy.value) {
 			return
 		}
-		uni.showToast({
-			title: '已关注（开发 Mock）',
-			position: 'bottom',
-			icon: 'success'
+		if (!requireAccount('follow-moment-author', MOMENT_DETAIL_ROUTE, item.id)) {
+			return
+		}
+		const next = !item.followed
+		followBusy.value = true
+		setUserFollowing(item.providerId, next).then((result: FollowActionResult) => {
+			followBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			replaceMoment(item.id, momentWithFollow(item, result.isFollowing))
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
 	}
 
 	function toggleLike() {
-		if (!requireAccount('like-moment', MOMENT_DETAIL_ROUTE, currentId())) {
+		const item = currentMomentData()
+		if (item == null || likeBusy.value) {
 			return
 		}
-		liked.value = !liked.value
-		uni.showToast({
-			title: liked.value ? '已点赞' : '已取消点赞',
-			position: 'bottom',
-			icon: 'success'
+		if (!requireAccount('like-moment', MOMENT_DETAIL_ROUTE, item.id)) {
+			return
+		}
+		const next = !item.liked
+		likeBusy.value = true
+		setMomentLiked(item.id, next).then((result: MomentLikeResult) => {
+			likeBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			replaceMoment(item.id, momentWithLike(item, result.isLiked, result.likeCount))
 		})
 	}
 
 	function openComments() {
-		uni.showToast({
-			title: '评论区将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		const item = currentMomentData()
+		if (item == null) {
+			return
+		}
+		if (!requireAccount('view-moment-comments', MOMENT_DETAIL_ROUTE, item.id)) {
+			return
+		}
+		showComments.value = true
+		loadComments()
+	}
+
+	function closeComments() {
+		showComments.value = false
+	}
+
+	function noop() {
+	}
+
+	function loadComments() {
+		const item = currentMomentData()
+		if (item == null) {
+			return
+		}
+		commentsLoading.value = true
+		commentsError.value = ''
+		getMomentComments(item.id).then((result: MomentCommentListResult) => {
+			commentsLoading.value = false
+			if (!result.ok) {
+				commentsError.value = result.message
+				return
+			}
+			comments.value = result.items
+		})
+	}
+
+	function submitComment() {
+		const item = currentMomentData()
+		if (item == null || commentsBusy.value) {
+			return
+		}
+		if (!requireAccount('comment-moment', MOMENT_DETAIL_ROUTE, item.id)) {
+			return
+		}
+		const content = commentText.value.trim()
+		if (content.length == 0) {
+			uni.showToast({
+				title: '请输入评论内容',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (content.length > 1000) {
+			uni.showToast({
+				title: '评论最多 1000 字',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		commentsBusy.value = true
+		addMomentComment(item.id, content).then((result: MomentCommentActionResult) => {
+			commentsBusy.value = false
+			if (!result.ok || result.comment == null) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const next: MomentCommentItem[] = []
+			for (let i = 0; i < comments.value.length; i++) {
+				next.push(comments.value[i])
+			}
+			next.push(result.comment)
+			comments.value = next
+			commentText.value = ''
+			item.commentCount = item.commentCount + 1
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
+		})
+	}
+
+	function removeComment(comment: MomentCommentItem) {
+		if (commentsBusy.value || !canDeleteComment(comment)) {
+			return
+		}
+		commentsBusy.value = true
+		deleteMomentComment(comment.id).then((result: ActionOutcome) => {
+			commentsBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const next: MomentCommentItem[] = []
+			for (let i = 0; i < comments.value.length; i++) {
+				if (comments.value[i].id != comment.id) {
+					next.push(comments.value[i])
+				}
+			}
+			comments.value = next
+			const item = currentMomentData()
+			if (item != null && item.commentCount > 0) {
+				item.commentCount = item.commentCount - 1
+			}
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
 	}
 
@@ -257,6 +729,9 @@
 	}
 
 	function openService(id: string) {
+		if (id.length == 0) {
+			return
+		}
 		uni.navigateTo({
 			url: '/pages/service/detail?serviceId=' + encodeURIComponent(id)
 		})
@@ -269,6 +744,39 @@
 		min-height: 0;
 		padding-top: var(--uni-safe-area-inset-top);
 		background-color: #101B21;
+	}
+
+	.detail-state {
+		flex: 1;
+		align-items: center;
+		justify-content: center;
+		padding: 32px;
+	}
+
+	.detail-state-title {
+		font-size: 19px;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
+	.detail-state-desc {
+		margin-top: 10px;
+		font-size: 13px;
+		text-align: center;
+		color: rgba(255, 255, 255, 0.72);
+	}
+
+	.detail-back-button {
+		margin-top: 22px;
+		padding: 11px 22px;
+		background-color: #FD5A6B;
+		border-radius: 999px;
+	}
+
+	.detail-back-text {
+		font-size: 13px;
+		font-weight: 700;
+		color: #FFFFFF;
 	}
 
 	.moment-swiper {
@@ -288,6 +796,22 @@
 	.video-cover {
 		width: 100%;
 		height: 100%;
+	}
+
+	.media-scroll {
+		width: 100%;
+		height: 100%;
+	}
+
+	.media-track {
+		flex-direction: row;
+		height: 100%;
+	}
+
+	.media-page {
+		width: 750rpx;
+		height: 100%;
+		flex-shrink: 0;
 	}
 
 	.media-tap-layer {
@@ -360,6 +884,18 @@
 		border-radius: 50%;
 	}
 
+	.fallback-author-avatar {
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(253, 90, 107, 0.82);
+	}
+
+	.fallback-author-text {
+		font-size: 23px;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+
 	.follow-dot {
 		position: absolute;
 		left: 19px;
@@ -388,6 +924,11 @@
 		font-size: 32px;
 		line-height: 34px;
 		color: #FFFFFF;
+	}
+
+	.action-heart-image {
+		width: 28px;
+		height: 28px;
 	}
 
 	.action-count {
@@ -537,6 +1078,160 @@
 
 	.sound-button-text {
 		font-size: 17px;
+		color: #FFFFFF;
+	}
+
+	.comments-overlay {
+		z-index: 80;
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.comments-panel {
+		height: 560rpx;
+		background-color: #FFFFFF;
+		border-radius: 28px 28px 0 0;
+	}
+
+	.comments-head {
+		height: 58px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 18px;
+		border-bottom: 1px solid #F0E8E4;
+	}
+
+	.comments-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.comments-close {
+		width: 36px;
+		height: 36px;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.comments-close-text {
+		font-size: 27px;
+		color: #8D817B;
+	}
+
+	.comments-scroll {
+		flex: 1;
+		min-height: 0;
+		padding: 8px 18px;
+	}
+
+	.comments-state {
+		padding: 34px 0;
+		align-items: center;
+	}
+
+	.comments-state-text {
+		font-size: 13px;
+		color: #8D817B;
+	}
+
+	.comment-item {
+		flex-direction: row;
+		margin-top: 16px;
+	}
+
+	.comment-avatar {
+		width: 36px;
+		height: 36px;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(253, 90, 107, 0.12);
+		border-radius: 50%;
+	}
+
+	.comment-avatar-text {
+		font-size: 14px;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.comment-main {
+		flex: 1;
+		margin-left: 10px;
+	}
+
+	.comment-name-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.comment-name {
+		font-size: 13px;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.comment-delete {
+		padding: 4px 7px;
+	}
+
+	.comment-delete-text {
+		font-size: 11px;
+		color: #B42318;
+	}
+
+	.comment-content {
+		margin-top: 5px;
+		font-size: 14px;
+		line-height: 20px;
+		color: #333A48;
+	}
+
+	.comment-time {
+		margin-top: 5px;
+		font-size: 10px;
+		color: #A1958F;
+	}
+
+	.comment-input-bar {
+		flex-direction: row;
+		align-items: center;
+		padding: 10px 14px;
+		padding-bottom: var(--uni-safe-area-inset-bottom);
+		border-top: 1px solid #F0E8E4;
+	}
+
+	.comment-input {
+		flex: 1;
+		height: 42px;
+		padding: 0 13px;
+		background-color: #F7F3F0;
+		border-radius: 999px;
+		font-size: 13px;
+		color: #253047;
+	}
+
+	.comment-placeholder {
+		color: #A1958F;
+	}
+
+	.comment-submit {
+		margin-left: 10px;
+		padding: 11px 17px;
+		background-color: #FD5A6B;
+		border-radius: 999px;
+	}
+
+	.comment-submit-text {
+		font-size: 13px;
+		font-weight: 700;
 		color: #FFFFFF;
 	}
 </style>

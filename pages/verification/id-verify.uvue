@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">实名认证</text>
 					<view class="nav-placeholder"></view>
@@ -22,7 +22,7 @@
 					<text class="section-title">填写身份信息</text>
 					<text class="field-label">姓名</text>
 					<view class="input-wrap">
-						<text class="input-icon">♙</text>
+						<image class="input-icon-image" src="/static/verification/icon-name.png" mode="aspectFit"></image>
 						<input
 							class="input"
 							:value="realName"
@@ -36,7 +36,7 @@
 
 					<text class="field-label field-label-space">身份证号码</text>
 					<view class="input-wrap">
-						<text class="input-icon">▣</text>
+						<image class="input-icon-image" src="/static/verification/icon-id-number.png" mode="aspectFit"></image>
 						<input
 							class="input"
 							type="text"
@@ -48,6 +48,21 @@
 						/>
 					</view>
 					<text class="field-help">18位身份证号码，末位为 X 时请大写</text>
+
+					<text class="field-label field-label-space">身份证照片</text>
+					<view class="id-card-row">
+						<view class="id-card-item" @click="chooseIdCardFront">
+							<image v-if="idCardFrontPath.length > 0" class="id-card-image" :src="idCardFrontPath" mode="aspectFill"></image>
+							<image v-else class="id-card-icon" src="/static/verification/icon-id-card-front.png" mode="aspectFit"></image>
+							<text class="id-card-text">身份证人像面</text>
+						</view>
+						<view class="id-card-item id-card-item-last" @click="chooseIdCardBack">
+							<image v-if="idCardBackPath.length > 0" class="id-card-image" :src="idCardBackPath" mode="aspectFill"></image>
+							<image v-else class="id-card-icon" src="/static/verification/icon-id-card-back.png" mode="aspectFit"></image>
+							<text class="id-card-text">身份证国徽面</text>
+						</view>
+					</view>
+					<text class="field-help">请上传身份证人像面与国徽面，照片需清晰完整</text>
 				</view>
 
 				<view class="status-card">
@@ -85,14 +100,61 @@
 </template>
 
 <script setup lang="uts">
-		import { submitIdVerification } from '../../services/service-container.uts'
+		import { getIdentityVerificationData, submitIdVerification } from '../../services/service-container.uts'
+	import type { IdentityVerificationResult } from '../../types/models.uts'
 
 	const realName = ref('')
 	const idNumber = ref('')
+	const idCardFrontPath = ref('')
+	const idCardBackPath = ref('')
 	const verificationStatus = ref('未认证')
+	const rejectReason = ref('')
 
 	function canSubmit(): boolean {
-		return realName.value.trim().length >= 2 && idNumber.value.trim().length == 18
+		return realName.value.trim().length >= 2 && idNumber.value.trim().length == 18 && idCardFrontPath.value.length > 0 && idCardBackPath.value.length > 0
+	}
+
+	onShow(() => {
+		// 已登录时同步真实审核状态；仅展示脱敏状态，不回显姓名和身份证号
+		getIdentityVerificationData().then((result: IdentityVerificationResult) => {
+			if (!result.ok || result.verification == null) {
+				return
+			}
+			const verification = result.verification
+			rejectReason.value = verification.rejectReason
+			const status = verification.status.length > 0 ? verification.status : verification.realNameStatus
+			if (status == 'APPROVED' || status == 'PASSED') {
+				verificationStatus.value = '认证通过'
+			} else if (status == 'REJECTED') {
+				verificationStatus.value = '已拒绝'
+			} else if (status == 'PENDING' || status == 'REVIEWING' || status == 'SUBMITTED') {
+				verificationStatus.value = '已提交'
+			} else {
+				verificationStatus.value = '未认证'
+			}
+		})
+	})
+
+	function chooseIdCardFront() {
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				if (result.tempFilePaths.length > 0) {
+					idCardFrontPath.value = result.tempFilePaths[0]
+				}
+			}
+		})
+	}
+
+	function chooseIdCardBack() {
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				if (result.tempFilePaths.length > 0) {
+					idCardBackPath.value = result.tempFilePaths[0]
+				}
+			}
+		})
 	}
 
 	function statusClass(): string {
@@ -107,10 +169,13 @@
 
 	function statusDescription(): string {
 		if (verificationStatus.value == '已提交') {
-			return '资料已提交，平台正在核验身份信息。'
+			return '资料已提交，平台正在人工审核身份信息。'
 		}
 		if (verificationStatus.value == '认证通过') {
 			return '身份信息核验通过。'
+		}
+		if (verificationStatus.value == '已拒绝') {
+			return rejectReason.value.length > 0 ? '认证未通过：' + rejectReason.value : '认证未通过，请修改后重新提交。'
 		}
 		return '尚未提交认证，请先填写本人的身份信息。'
 	}
@@ -124,23 +189,25 @@
 	}
 
 	function submitVerification() {
-		if (!canSubmit.value) {
+		if (!canSubmit()) {
 			uni.showToast({
-				title: '请完整填写姓名和身份证号码',
+				title: '请填写姓名、身份证号码并上传正反面照片',
 				position: 'bottom',
 				icon: 'none'
 			})
 			return
 		}
-		const result = submitIdVerification(realName.value, idNumber.value)
-		uni.showToast({
-			title: result.message,
-			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+		submitIdVerification(realName.value, idNumber.value, idCardFrontPath.value, idCardBackPath.value).then((result) => {
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'error'
+			})
+			if (result.ok) {
+				verificationStatus.value = '已提交'
+				rejectReason.value = ''
+			}
 		})
-		if (result.ok) {
-			verificationStatus.value = '已提交'
-		}
 	}
 
 	function goBack() {
@@ -271,6 +338,50 @@
 		background-color: #FFF9F5;
 		border: 1rpx solid #F5DED5;
 		border-radius: 18rpx;
+	}
+
+	.input-icon-image {
+		width: 36rpx;
+		height: 36rpx;
+		margin-right: 12rpx;
+	}
+
+	.id-card-row {
+		margin-top: 16rpx;
+		flex-direction: row;
+	}
+
+	.id-card-item {
+		flex: 1;
+		height: 210rpx;
+		margin-right: 16rpx;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF9F5;
+		border: 1rpx dashed #E8B6A8;
+		border-radius: 20rpx;
+	}
+
+	.id-card-item-last {
+		margin-right: 0;
+	}
+
+	.id-card-icon {
+		width: 150rpx;
+		height: 100rpx;
+	}
+
+	.id-card-image {
+		width: 100%;
+		height: 150rpx;
+		border-radius: 12rpx;
+	}
+
+	.id-card-text {
+		margin-top: 10rpx;
+		font-size: 24rpx;
+		color: #B0846F;
 	}
 
 	.input-icon {

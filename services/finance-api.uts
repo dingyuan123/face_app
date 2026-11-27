@@ -1,0 +1,262 @@
+import {
+  EarningsAccountData,
+  EarningsAccountResult,
+  EarningsTransactionListResult,
+  FinanceTransaction,
+  PayoutMethodActionResult,
+  PayoutMethodItem,
+  PayoutMethodListResult,
+  WithdrawalActionResult,
+  WithdrawalItem,
+  WithdrawalListResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function money(minor: number): string {
+  return '¥' + (minor / 100).toFixed(2)
+}
+
+function methodName(type: string): string {
+  if (type == 'BANK_CARD') {
+    return '银行卡'
+  }
+  if (type == 'ALIPAY') {
+    return '支付宝'
+  }
+  if (type == 'WECHAT_PAY') {
+    return '微信'
+  }
+  return type.length > 0 ? type : '收款方式'
+}
+
+function statusLabel(status: string): string {
+  if (status == 'PENDING') {
+    return '处理中'
+  }
+  if (status == 'APPROVED' || status == 'PAID' || status == 'COMPLETED') {
+    return '已完成'
+  }
+  if (status == 'REJECTED') {
+    return '已拒绝'
+  }
+  if (status == 'FAILED') {
+    return '打款失败'
+  }
+  if (status == 'CANCELED' || status == 'CANCELLED') {
+    return '已撤销'
+  }
+  return status.length > 0 ? status : '处理中'
+}
+
+function mapPayoutMethod(data: any): PayoutMethodItem {
+  const type = stringValue(data, 'method_type')
+  const methodText = stringValue(data, 'method_type_text')
+  const bindingText = stringValue(data, 'binding_mode_text')
+  const verificationText = stringValue(data, 'verification_status_text')
+  return {
+    id: stringValue(data, 'id'),
+    methodType: type,
+    methodName: methodText.length > 0 ? methodText : methodName(type),
+    bindingMode: bindingText.length > 0 ? bindingText : stringValue(data, 'binding_mode'),
+    status: stringValue(data, 'status'),
+    verificationStatus: verificationText.length > 0 ? verificationText : stringValue(data, 'verification_status'),
+    isDefault: data['is_default'] == true,
+    accountNameMasked: stringValue(data, 'account_name_masked'),
+    accountNumberMasked: stringValue(data, 'account_number_masked'),
+    institutionName: stringValue(data, 'institution_name'),
+    displayText: stringValue(data, 'display_text'),
+    version: numberValue(data, 'version'),
+    createdAt: stringValue(data, 'created_at'),
+    updatedAt: stringValue(data, 'updated_at')
+  }
+}
+
+function mapAccount(data: any): EarningsAccountData {
+  return {
+    accountType: stringValue(data, 'account_type_text').length > 0 ? stringValue(data, 'account_type_text') : stringValue(data, 'account_type'),
+    currency: stringValue(data, 'currency'),
+    availableAmount: money(numberValue(data, 'available_amount_minor')),
+    frozenAmount: money(numberValue(data, 'frozen_amount_minor')),
+    totalIncome: money(numberValue(data, 'total_income_amount_minor')),
+    totalWithdrawn: money(numberValue(data, 'total_withdrawn_amount_minor')),
+    pendingSettlement: money(numberValue(data, 'pending_settlement_amount_minor')),
+    version: numberValue(data, 'version'),
+    updatedAt: stringValue(data, 'updated_at')
+  }
+}
+
+function mapFinanceTransaction(data: any): FinanceTransaction {
+  const direction = stringValue(data, 'direction')
+  const amountMinor = numberValue(data, 'amount_minor')
+  const sign = direction == 'CREDIT' || direction == 'RELEASE' ? '+' : '-'
+  const typeText = stringValue(data, 'transaction_type_text')
+  const statusText = stringValue(data, 'status_text')
+  return {
+    id: stringValue(data, 'transaction_no'),
+    type: direction == 'CREDIT' || direction == 'RELEASE' ? 'income' : 'withdrawal',
+    title: typeText.length > 0 ? typeText : stringValue(data, 'transaction_type'),
+    subtitle: stringValue(data, 'business_type') + ' · ' + stringValue(data, 'business_no'),
+    time: stringValue(data, 'created_at'),
+    amount: sign + money(amountMinor),
+    status: statusText.length > 0 ? statusText : statusLabel(stringValue(data, 'transaction_type'))
+  }
+}
+
+function mapWithdrawal(data: any): WithdrawalItem {
+  const method = data == null ? null : data['payout_method']
+  return {
+    id: stringValue(data, 'withdrawal_no'),
+    accountType: stringValue(data, 'account_type'),
+    currency: stringValue(data, 'currency'),
+    amount: money(numberValue(data, 'amount_minor')),
+    feeAmount: money(numberValue(data, 'fee_amount_minor')),
+    payoutAmount: money(numberValue(data, 'payout_amount_minor')),
+    status: stringValue(data, 'status_text').length > 0 ? stringValue(data, 'status_text') : statusLabel(stringValue(data, 'status')),
+    payoutMethodType: stringValue(method, 'method_type'),
+    payoutMethodDisplay: stringValue(method, 'display_text'),
+    failureReason: stringValue(data, 'failure_reason'),
+    version: numberValue(data, 'version'),
+    createdAt: stringValue(data, 'created_at')
+  }
+}
+
+function listItems(data: any, key: string): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  const value = data[key]
+  return value != null ? value : data['items']
+}
+
+export function getPayoutMethods(): Promise<PayoutMethodListResult> {
+  return requestGet('/payout-methods/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PAYOUT_METHODS_FAILED', message: businessMessage(result), items: [], hasDefault: false }
+    }
+    const data = payload(result.body)
+    const source = listItems(data, 'items')
+    const items: PayoutMethodItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapPayoutMethod(source[i]))
+      }
+    }
+    return { ok: true, code: 'PAYOUT_METHODS_LOADED', message: '收款方式已加载', items: items, hasDefault: data != null && data['has_default'] == true }
+  })
+}
+
+export function createPayoutMethod(methodType: string, accountName: string, accountNumber: string, institutionName: string, isDefault: boolean): Promise<PayoutMethodActionResult> {
+  return requestPost('/payout-methods/', {
+    method_type: methodType,
+    account_name: accountName,
+    account_number: accountNumber,
+    institution_name: institutionName,
+    is_default: isDefault
+  }, 'faceto-payout-create-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PAYOUT_METHOD_CREATE_FAILED', message: businessMessage(result), method: null }
+    }
+    return { ok: true, code: 'PAYOUT_METHOD_CREATED', message: '收款方式已绑定', method: mapPayoutMethod(payload(result.body)) }
+  })
+}
+
+export function setDefaultPayoutMethod(id: string, expectedVersion: number): Promise<PayoutMethodActionResult> {
+  return requestPost('/payout-methods/' + encodeURIComponent(id) + '/set-default/', {
+    expected_version: expectedVersion
+  }, 'faceto-payout-default-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PAYOUT_METHOD_DEFAULT_FAILED', message: businessMessage(result), method: null }
+    }
+    return { ok: true, code: 'PAYOUT_METHOD_DEFAULT_SET', message: '默认收款方式已更新', method: mapPayoutMethod(payload(result.body)) }
+  })
+}
+
+export function deactivatePayoutMethod(id: string, expectedVersion: number): Promise<PayoutMethodActionResult> {
+  return requestPost('/payout-methods/' + encodeURIComponent(id) + '/deactivate/', {
+    expected_version: expectedVersion
+  }, 'faceto-payout-deactivate-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PAYOUT_METHOD_DEACTIVATE_FAILED', message: businessMessage(result), method: null }
+    }
+    return { ok: true, code: 'PAYOUT_METHOD_DEACTIVATED', message: '收款方式已停用', method: mapPayoutMethod(payload(result.body)) }
+  })
+}
+
+export function getEarningsAccount(accountType: string): Promise<EarningsAccountResult> {
+  return requestGet('/earnings/account/?account_type=' + encodeURIComponent(accountType), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'EARNINGS_ACCOUNT_FAILED', message: businessMessage(result), account: null }
+    }
+    return { ok: true, code: 'EARNINGS_ACCOUNT_LOADED', message: '收益账户已加载', account: mapAccount(payload(result.body)) }
+  })
+}
+
+export function getEarningsTransactions(accountType: string): Promise<EarningsTransactionListResult> {
+  return requestGet('/earnings/transactions/?account_type=' + encodeURIComponent(accountType) + '&page=1&page_size=50', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'EARNINGS_TRANSACTIONS_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body), 'items')
+    const items: FinanceTransaction[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapFinanceTransaction(source[i]))
+      }
+    }
+    return { ok: true, code: 'EARNINGS_TRANSACTIONS_LOADED', message: '收益流水已加载', items: items }
+  })
+}
+
+export function getWithdrawals(): Promise<WithdrawalListResult> {
+  return requestGet('/withdrawals/?page=1&page_size=50', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'WITHDRAWALS_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body), 'items')
+    const items: WithdrawalItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapWithdrawal(source[i]))
+      }
+    }
+    return { ok: true, code: 'WITHDRAWALS_LOADED', message: '提现记录已加载', items: items }
+  })
+}
+
+export function createWithdrawal(accountType: string, amountMinor: number, payoutMethodId: string, expectedVersion: number): Promise<WithdrawalActionResult> {
+  return requestPost('/withdrawals/', {
+    account_type: accountType,
+    amount_minor: amountMinor,
+    payout_method_id: payoutMethodId,
+    expected_version: expectedVersion
+  }, 'faceto-withdrawal-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'WITHDRAWAL_CREATE_FAILED', message: businessMessage(result), withdrawal: null }
+    }
+    return { ok: true, code: 'WITHDRAWAL_CREATED', message: '提现申请已提交', withdrawal: mapWithdrawal(payload(result.body)) }
+  })
+}
+
+export function cancelWithdrawal(id: string, expectedVersion: number): Promise<WithdrawalActionResult> {
+  return requestPost('/withdrawals/' + encodeURIComponent(id) + '/cancel/', {
+    expected_version: expectedVersion
+  }, 'faceto-withdrawal-cancel-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'WITHDRAWAL_CANCEL_FAILED', message: businessMessage(result), withdrawal: null }
+    }
+    return { ok: true, code: 'WITHDRAWAL_CANCELED', message: '提现申请已撤销', withdrawal: mapWithdrawal(payload(result.body)) }
+  })
+}

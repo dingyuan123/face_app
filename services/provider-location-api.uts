@@ -1,0 +1,47 @@
+import {
+  ProviderLocationResult,
+  ProviderLocationStatusData
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestPut,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function mapStatus(data: any): ProviderLocationStatusData {
+  return {
+    locationStatus: stringValue(data, 'location_status'),
+    locationFreshness: stringValue(data, 'location_freshness'),
+    expiresAt: stringValue(data, 'expires_at'),
+    version: numberValue(data, 'version')
+  }
+}
+
+export function updateProviderLocation(
+  latitude: number,
+  longitude: number,
+  accuracyM: number
+): Promise<ProviderLocationResult> {
+  return requestPut('/provider/location/', {
+    latitude: latitude,
+    longitude: longitude,
+    coordinate_system: 'GCJ02',
+    accuracy_m: Math.round(accuracyM),
+    source: 'LOGIN'
+  }, 'faceto-provider-location-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_LOCATION_FAILED', message: businessMessage(result), status: null }
+    }
+    return {
+      ok: true,
+      code: 'PROVIDER_LOCATION_UPDATED',
+      message: '服务者位置已更新',
+      status: mapStatus(payload(result.body))
+    }
+  })
+}

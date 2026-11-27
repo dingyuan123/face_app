@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">认证中心</text>
 				<view class="nav-placeholder"></view>
@@ -11,7 +11,7 @@
 
 			<view class="summary-card">
 				<view class="summary-icon">
-					<text class="summary-icon-text">✓</text>
+					<image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				</view>
 				<view class="summary-copy">
 					<text class="summary-title">认证状态良好</text>
@@ -23,14 +23,14 @@
 			</view>
 
 			<view class="notice-card">
-				<text class="notice-icon">i</text>
+				<image class="ui-icon" src="/static/ui/icon-info.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="notice-text">认证材料仅用于身份和服务能力核验，平台会按隐私规范妥善保护。</text>
 			</view>
 
 			<view class="cert-list">
 				<view v-for="item in certifications" :key="item.id" class="cert-card">
 					<view class="cert-icon" :class="certIconClass(item.status)">
-						<text class="cert-icon-text">{{ certIcon(item.status) }}</text>
+						<image class="ui-icon cert-icon-image" :src="certIconSrc(item.status)" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 					</view>
 					<view class="cert-main">
 						<view class="cert-title-row">
@@ -69,15 +69,6 @@
 
 	const certifications = ref<ProviderCertificationItem[]>(getProviderCertifications())
 
-	function certIcon(status: string): string {
-		if (status == '已通过') {
-			return '✓'
-		}
-		if (status == '待审核') {
-			return '◷'
-		}
-		return '!'
-	}
 
 	function certIconClass(status: string): string {
 		if (status == '已通过') {

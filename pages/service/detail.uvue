@@ -2,19 +2,36 @@
 	<view class="page">
 		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
 			<view class="page-content">
+				<view v-if="loadError.length > 0" class="load-error">
+					<text class="load-error-text">{{ loadError }}</text>
+					<view class="retry-button" @click="retryLoadService">
+						<text class="retry-text">重新加载</text>
+					</view>
+				</view>
+			<view v-if="loading" class="skeleton-mask">
+			<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
+			<skeleton-block width="100%" height="320rpx" radius="24rpx" marginTop="28rpx"></skeleton-block>
+			<skeleton-block width="100%" height="220rpx" radius="24rpx" marginTop="24rpx"></skeleton-block>
+			<skeleton-block width="420rpx" height="36rpx" marginTop="28rpx"></skeleton-block>
+			</view>
 				<view class="service-hero">
 					<swiper class="hero-swiper" :current="currentMedia" :circular="true" @change="onMediaChange">
 						<swiper-item v-for="(image, index) in service.galleryImages" :key="index">
-							<image class="hero-image" :src="image" mode="aspectFill"></image>
+							<view class="hero-image-wrap" @click="previewGallery(index)">
+								<app-image class="hero-image" :src="image" mode="aspectFill"></app-image>
+							</view>
 						</swiper-item>
 					</swiper>
 					<view class="hero-overlay"></view>
 					<view class="hero-topbar">
 						<view class="circle-button" @click="goBack">
-							<text class="circle-icon">‹</text>
+							<image class="ui-icon" src="/static/ui/icon-back-white.png" mode="aspectFit"
+								style="width: 40rpx; height: 40rpx;"></image>
 						</view>
 						<view class="circle-button" @click="toggleFavorite">
-							<text class="circle-icon">{{ favorited ? '♥' : '♡' }}</text>
+							<image class="favorite-icon-image"
+								:src="favorited ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'"
+								mode="aspectFit"></image>
 						</view>
 					</view>
 					<view class="hero-caption">
@@ -28,7 +45,9 @@
 					<text class="service-title">{{ service.title }}</text>
 					<view class="summary-row">
 						<view class="verified-pill">
-							<text class="verified-pill-text">✓ 实名认证</text>
+							<image class="verified-icon-image" src="/static/provider-detail/icon-verified.png"
+								mode="aspectFit"></image>
+							<text class="verified-pill-text">实名认证</text>
 						</view>
 						<view class="price-block">
 							<text class="price-value">{{ service.price }}</text>
@@ -52,11 +71,13 @@
 					<text class="section-title">选择预约时间</text>
 					<text class="section-subtitle">可预约 · 选择日期和时段</text>
 					<scroll-view class="date-scroll" direction="horizontal" :show-scrollbar="false">
-						<view class="date-row">
-							<view v-for="date in dates" :key="date.label" class="date-item" :class="selectedDate == date.label ? 'date-item-active' : ''" @click="selectedDate = date.label">
-								<text class="date-label" :class="selectedDate == date.label ? 'date-label-active' : ''">{{ date.label }}</text>
-								<text class="date-value" :class="selectedDate == date.label ? 'date-value-active' : ''">{{ date.value }}</text>
-							</view>
+						<view v-for="date in dates" :key="date.label" class="date-item"
+							:class="selectedDate == date.label ? 'date-item-active' : ''"
+							@click="selectedDate = date.label">
+							<text class="date-label"
+								:class="selectedDate == date.label ? 'date-label-active' : ''">{{ date.label }}</text>
+							<text class="date-value"
+								:class="selectedDate == date.label ? 'date-value-active' : ''">{{ date.value }}</text>
 						</view>
 					</scroll-view>
 				</view>
@@ -64,12 +85,14 @@
 				<view class="section-card">
 					<text class="section-title">见面地点</text>
 					<view class="location-pill">
-						<text class="location-pill-text">♧ {{ service.locationType }}</text>
+						<image class="location-pill-icon" src="/static/ui/icon-public-place-building.png"
+							mode="aspectFit"></image>
+						<text class="location-pill-text">{{ locationTypeLabel(service.locationType) }}</text>
 					</view>
 					<text class="location-text">{{ service.locationText }}</text>
 				</view>
 
-				<view class="section-card review-card">
+				<view v-if="service.reviews.length > 0" class="section-card review-card">
 					<view class="review-head">
 						<text class="section-title">用户评价</text>
 						<view class="rating-row">
@@ -78,8 +101,11 @@
 							<text class="rating-count">（{{ service.reviewCount }} 条评价）</text>
 						</view>
 					</view>
+					<view v-if="service.reviews.length == 0" class="review-empty">
+						<text class="review-empty-text">暂无评价</text>
+					</view>
 					<view v-for="review in service.reviews" :key="review.id" class="review-item">
-						<image class="review-avatar" :src="review.reviewerAvatar" mode="aspectFill"></image>
+						<app-image class="review-avatar" :src="review.reviewerAvatar" mode="aspectFill"></app-image>
 						<view class="review-main">
 							<view class="review-top">
 								<text class="review-name">{{ review.reviewerName }}</text>
@@ -102,7 +128,8 @@
 				<text class="booking-duration">60 分钟起</text>
 			</view>
 			<view class="booking-button" @click="bookService">
-				<text class="booking-icon">▣</text>
+				<image class="booking-icon-image" src="/static/provider-detail/icon-calendar.png" mode="aspectFit">
+				</image>
 				<text class="booking-text">立即预约</text>
 			</view>
 		</view>
@@ -110,29 +137,246 @@
 </template>
 
 <script setup lang="uts">
-	import { getServiceDetail } from '../../services/service-container.uts'
-	import type { ServiceDetail } from '../../types/models.uts'
+	import AppImage from '../../components/app-image.uvue'
+	import SkeletonBlock from '../../components/skeleton-block.uvue'
+	import { getProviderPublicReviews, getPublicServiceData, setFavoriteTarget } from '../../services/service-container.uts'
+	import type { BookingDateOption, FavoriteActionResult, ProviderReviewListResult, ProviderServiceData, ProviderServiceResult, ReviewItem, ServiceDetail } from '../../types/models.uts'
 	import { requireAccount, SERVICE_DETAIL_ROUTE } from '../../router/route-guard.uts'
 
-	const service = ref<ServiceDetail>(getServiceDetail('service-billiards-001'))
+	// 初始为空数据，不再使用 Mock 占位（避免先闪旧 Mock 再跳真实数据）
+	function emptyServiceDetail(): ServiceDetail {
+		return {
+			id: '',
+			providerId: '',
+			providerName: '',
+			providerAvatar: '',
+			title: '',
+			subtitle: '',
+			coverImage: '',
+			galleryImages: [],
+			tag: '',
+			duration: '',
+			format: '',
+			price: '',
+			priceUnit: '',
+			contentLines: [],
+			locationType: '',
+			locationText: '',
+			rating: 0,
+			reviewCount: 0,
+			reviews: []
+		}
+	}
+
+	const service = ref<ServiceDetail>(emptyServiceDetail())
 	const favorited = ref(false)
 	const currentMedia = ref(0)
+	const providerId = ref('')
+	const serviceVersion = ref(0)
+	const routePrice = ref('')
+	const routeTitle = ref('')
+	const routeDuration = ref('')
+	const routeFormat = ref('')
+	const routeServiceId = ref('')
+	const routeProviderName = ref('')
+	const routeProviderAvatar = ref('')
 	const selectedDate = ref('今天')
-	const dates = [
-		{ label: '今天', value: '16' },
-		{ label: '明天', value: '17' },
-		{ label: '周日', value: '18' },
-		{ label: '周一', value: '19' },
-		{ label: '周二', value: '20' }
-	]
+	const dates = ref<BookingDateOption[]>([])
+
+	const loading = ref(true)
+	const loadError = ref('')
+	let pageDestroyed = false
 
 	onLoad((options) => {
 		const id = options['serviceId'] as string
-		service.value = getServiceDetail(id != null && id.length > 0 ? decodeURIComponent(id) : 'service-billiards-001')
+		routeServiceId.value = id != null && id.length > 0 ? decodeURIComponent(id) : ''
+		if (routeServiceId.value.length == 0) {
+			loading.value = false
+			loadError.value = '缺少服务标识，无法加载服务详情'
+		}
+		const provider = options['providerId'] as string
+		if (provider != null && provider.length > 0) {
+			providerId.value = decodeURIComponent(provider)
+		}
+		const version = options['serviceVersion'] as string
+		if (version != null && version.length > 0) {
+			serviceVersion.value = Number(version)
+		}
+		const price = options['servicePrice'] as string
+		if (price != null && price.length > 0) {
+			routePrice.value = decodeURIComponent(price)
+		}
+		const title = options['serviceTitle'] as string
+		if (title != null && title.length > 0) {
+			routeTitle.value = decodeURIComponent(title)
+		}
+		const duration = options['serviceDuration'] as string
+		if (duration != null && duration.length > 0) {
+			routeDuration.value = decodeURIComponent(duration)
+		}
+		const format = options['serviceFormat'] as string
+		if (format != null && format.length > 0) {
+			routeFormat.value = decodeURIComponent(format)
+		}
+		const providerName = options['providerName'] as string
+		if (providerName != null && providerName.length > 0) {
+			routeProviderName.value = decodeURIComponent(providerName)
+		}
+		const providerAvatar = options['providerAvatar'] as string
+		if (providerAvatar != null && providerAvatar.length > 0) {
+			routeProviderAvatar.value = decodeURIComponent(providerAvatar)
+		}
+		initializeDates()
+		if (routeServiceId.value.length > 0) {
+			loadServiceData()
+		} else {
+			loading.value = false
+			loadReviews()
+		}
 	})
 
-	function onMediaChange(event: any) {
+	function pad(value : number) : string {
+		return value < 10 ? '0' + value.toString() : value.toString()
+	}
+
+	function dateFromToday(offsetDays : number) : string {
+		const value = new Date()
+		value.setDate(value.getDate() + offsetDays)
+		return value.getFullYear().toString() + '-' + pad(value.getMonth() + 1) + '-' + pad(value.getDate())
+	}
+
+	function dateLabel(date : string) : string {
+		const value = new Date(date + 'T00:00:00')
+		const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+		return weekdays[value.getDay() == 0 ? 6 : value.getDay() - 1]
+	}
+
+	function dateOptionLabel(index : number, date : string) : string {
+		if (index == 0) {
+			return '今天'
+		}
+		if (index == 1) {
+			return '明天'
+		}
+		return dateLabel(date)
+	}
+
+	function initializeDates() {
+		const options : BookingDateOption[] = []
+		for (let i = 0; i < 7; i++) {
+			const date = dateFromToday(i)
+			options.push({
+				label: dateOptionLabel(i, date),
+				value: Number(date.substring(8, 10)).toString(),
+				date: date
+			})
+		}
+		dates.value = options
+		selectedDate.value = options.length > 0 ? options[0].label : '今天'
+	}
+
+	function locationTypeLabel(code : string) : string {
+		if (code == 'PUBLIC_RATE' || code == 'PUBLIC_PLACE') {
+			return '公共场所见面'
+		}
+		if (code == 'ONLINE') {
+			return '线上服务'
+		}
+		return code
+	}
+
+	function loadServiceData() {
+		loading.value = true
+		loadError.value = ''
+		getPublicServiceData(routeServiceId.value).then((result : ProviderServiceResult) => {
+			loading.value = false
+			if (pageDestroyed) {
+				return
+			}
+			if (!result.ok || result.service == null) {
+				loadError.value = result.message
+				return
+			}
+			applyProviderService(result.service)
+			loadReviews()
+		})
+	}
+
+	function retryLoadService() {
+		if (routeServiceId.value.length > 0) {
+			loadServiceData()
+		}
+	}
+
+	function loadReviews() {
+		const id = providerId.value.length > 0 ? providerId.value : service.value.providerId
+		if (id.length == 0) {
+			return
+		}
+		getProviderPublicReviews(id).then((result : ProviderReviewListResult) => {
+			if (!result.ok) {
+				return
+			}
+			const next : ReviewItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				next.push(result.items[i])
+			}
+			service.value.reviews = next
+			if (result.rating > 0) {
+				service.value.rating = result.rating
+			}
+			service.value.reviewCount = result.reviewCount
+		})
+	}
+
+	function applyProviderService(data : ProviderServiceData) {
+		const current = service.value
+		current.id = data.id
+		current.title = data.title
+		current.subtitle = data.introduction
+		current.coverImage = data.coverUrl
+		current.galleryImages = data.galleryUrls
+		current.tag = data.tagCodes.length > 0 ? data.tagCodes[0] : ''
+		current.duration = data.durationMinutes > 0 ? data.durationMinutes.toString() + ' 分钟' : current.duration
+		current.format = data.locationType == 'ONLINE' ? '线上服务' : '公共场所见面'
+		current.price = data.priceDisplay
+		current.contentLines = data.introduction.length > 0 ? [data.introduction] : current.contentLines
+		current.locationType = data.locationType
+		current.locationText = data.locationType == 'ONLINE' ? '线上服务' : '公共场所见面'
+		current.providerName = routeProviderName.value.length > 0 ? routeProviderName.value : current.providerName
+		current.providerAvatar = routeProviderAvatar.value.length > 0 ? routeProviderAvatar.value : current.providerAvatar
+		routePrice.value = data.priceDisplay
+		routeTitle.value = data.title
+		routeDuration.value = current.duration
+		routeFormat.value = current.format
+		service.value = current
+	}
+
+	function onMediaChange(event : any) {
 		currentMedia.value = event.detail.current
+	}
+
+	// 点击轮播图放大预览（支持左右滑动查看全部图片）
+	function previewGallery(index: number) {
+		const source = service.value.galleryImages
+		const urls: string[] = []
+		let current = 0
+		for (let i = 0; i < source.length; i++) {
+			if (source[i].length == 0) {
+				continue
+			}
+			if (i == index) {
+				current = urls.length
+			}
+			urls.push(source[i])
+		}
+		if (urls.length == 0) {
+			return
+		}
+		uni.previewImage({
+			urls: urls,
+			current: current
+		})
 	}
 
 	function goBack() {
@@ -150,20 +394,32 @@
 		if (!requireAccount('favorite-service', SERVICE_DETAIL_ROUTE, service.value.id)) {
 			return
 		}
-		favorited.value = !favorited.value
-		uni.showToast({
-			title: favorited.value ? '已收藏（开发 Mock）' : '已取消收藏',
-			position: 'bottom',
-			icon: 'success'
+		const next = !favorited.value
+		setFavoriteTarget('SERVICE', service.value.id, next).then((result : FavoriteActionResult) => {
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			favorited.value = result.isFavorited
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
 	}
 
 	function bookService() {
-		if (!requireAccount('booking-service', SERVICE_DETAIL_ROUTE, service.value.id)) {
+		const serviceId = routeServiceId.value.length > 0 ? routeServiceId.value : service.value.id
+		if (!requireAccount('booking-service', SERVICE_DETAIL_ROUTE, serviceId)) {
 			return
 		}
 		uni.navigateTo({
-			url: '/pages/order/confirm?serviceId=' + encodeURIComponent(service.value.id)
+			url: '/pages/order/confirm?serviceId=' + encodeURIComponent(serviceId) + '&providerId=' + encodeURIComponent(providerId.value) + '&serviceVersion=' + serviceVersion.value.toString() + '&servicePrice=' + encodeURIComponent(routePrice.value.length > 0 ? routePrice.value : service.value.price) + '&serviceTitle=' + encodeURIComponent(routeTitle.value.length > 0 ? routeTitle.value : service.value.title) + '&serviceDuration=' + encodeURIComponent(routeDuration.value.length > 0 ? routeDuration.value : service.value.duration) + '&serviceFormat=' + encodeURIComponent(routeFormat.value.length > 0 ? routeFormat.value : service.value.format) + '&providerName=' + encodeURIComponent(routeProviderName.value) + '&providerAvatar=' + encodeURIComponent(routeProviderAvatar.value)
 		})
 	}
 </script>
@@ -193,6 +449,11 @@
 	}
 
 	.hero-swiper {
+		width: 100%;
+		height: 330px;
+	}
+
+	.hero-image-wrap {
 		width: 100%;
 		height: 330px;
 	}
@@ -233,6 +494,11 @@
 		font-size: 28px;
 		line-height: 28px;
 		color: #FFFFFF;
+	}
+
+	.favorite-icon-image {
+		width: 23px;
+		height: 23px;
 	}
 
 	.hero-caption {
@@ -293,9 +559,17 @@
 	}
 
 	.verified-pill {
+		flex-direction: row;
+		align-items: center;
 		padding: 5px 9px;
 		background-color: #FFC768;
 		border-radius: 999px;
+	}
+
+	.verified-icon-image {
+		width: 14px;
+		height: 14px;
+		margin-right: 4px;
 	}
 
 	.verified-pill-text {
@@ -363,6 +637,8 @@
 	}
 
 	.date-scroll {
+		display: flex;
+		flex-direction: row;
 		margin-top: 14px;
 	}
 
@@ -409,10 +685,18 @@
 
 	.location-pill {
 		align-self: flex-start;
+		flex-direction: row;
+		align-items: center;
 		margin-top: 13px;
 		padding: 5px 9px;
 		background-color: #FFF2EF;
 		border-radius: 999px;
+	}
+
+	.location-pill-icon {
+		width: 16px;
+		height: 16px;
+		margin-right: 5px;
 	}
 
 	.location-pill-text {
@@ -425,6 +709,15 @@
 		margin-top: 11px;
 		font-size: 15px;
 		color: #343B49;
+	}
+
+	.review-empty {
+		padding: 18px 0 4px;
+	}
+
+	.review-empty-text {
+		font-size: 13px;
+		color: #A1958F;
 	}
 
 	.review-head {
@@ -545,10 +838,10 @@
 		border-radius: 15px;
 	}
 
-	.booking-icon {
+	.booking-icon-image {
+		width: 21px;
+		height: 21px;
 		margin-right: 8px;
-		font-size: 18px;
-		color: #FFFFFF;
 	}
 
 	.booking-text {
@@ -559,5 +852,45 @@
 
 	.bottom-space {
 		height: 10px;
+	}
+
+	.skeleton-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		padding: 200rpx 40rpx;
+		flex-direction: column;
+		background-color: #FFF7F3;
+	}
+
+	.load-error {
+		margin: 30rpx 32rpx 0;
+		padding: 40rpx 30rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 22rpx;
+	}
+
+	.load-error-text {
+		font-size: 26rpx;
+		color: #8D817B;
+		text-align: center;
+	}
+
+	.retry-button {
+		margin-top: 24rpx;
+		padding: 18rpx 60rpx;
+		background-color: #FD5A6B;
+		border-radius: 36rpx;
+	}
+
+	.retry-text {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #FFFFFF;
 	}
 </style>

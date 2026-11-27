@@ -1,0 +1,200 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-placeholder"></view>
+					<text class="nav-title">注销完成</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="done-icon">
+					<image class="done-icon-image" src="/static/ui/icon-check.png" mode="aspectFit"></image>
+				</view>
+
+				<text class="done-title">账号已注销</text>
+				<text class="done-desc">感谢你曾在见面聊与我们相遇。\n愿下一次见面，依然美好。</text>
+
+				<view class="info-card">
+					<text class="info-title">账号 {{ phoneMasked }} 已注销</text>
+					<text class="info-desc">原账号已退出登录，登录方式已解绑。个人信息将按隐私政策进行删除或匿名化处理，依法应保留的信息除外。</text>
+				</view>
+
+				<view class="support-row" @click="openHelp">
+					<text class="support-text">如需帮助，可通过游客模式联系客服。</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="primary-button" @click="goHome">
+				<text class="primary-text">返回首页</text>
+			</view>
+			<view class="secondary-button" @click="goHome">
+				<text class="secondary-text">以游客身份浏览</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	const phoneMasked = ref('')
+
+	onLoad((options) => {
+		if (options != null) {
+			const value = options['phone'] as string
+			phoneMasked.value = value != null ? decodeURIComponent(value) : ''
+		}
+	})
+
+	function goHome() {
+		uni.reLaunch({
+			url: '/pages/index/index'
+		})
+	}
+
+	function openHelp() {
+		uni.navigateTo({
+			url: '/pages/help/help'
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 30rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.done-icon {
+		margin: 60rpx auto 0;
+		width: 160rpx;
+		height: 160rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #E4F5EA;
+		border-radius: 80rpx;
+	}
+
+	.done-icon-image {
+		width: 80rpx;
+		height: 80rpx;
+	}
+
+	.done-title {
+		margin-top: 34rpx;
+		font-size: 56rpx;
+		font-weight: 800;
+		color: #1F1A17;
+		text-align: center;
+		align-self: center;
+	}
+
+	.done-desc {
+		margin-top: 22rpx;
+		font-size: 28rpx;
+		color: #5B5661;
+		line-height: 46rpx;
+		text-align: center;
+		align-self: center;
+	}
+
+	.info-card {
+		margin: 40rpx 32rpx 0;
+		padding: 30rpx;
+		background-color: #FFFFFF;
+		border-radius: 22rpx;
+	}
+
+	.info-title {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.info-desc {
+		margin-top: 16rpx;
+		font-size: 25rpx;
+		color: #6E625C;
+		line-height: 42rpx;
+	}
+
+	.support-row {
+		margin-top: 28rpx;
+		align-items: center;
+		align-self: center;
+	}
+
+	.support-text {
+		font-size: 25rpx;
+		color: #B0846F;
+	}
+
+	.bottom-space {
+		height: 40rpx;
+	}
+
+	.action-bar {
+		padding: 16rpx 32rpx;
+		padding-bottom: calc(16rpx + var(--uni-safe-area-inset-bottom));
+	}
+
+	.primary-button {
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.primary-text {
+		font-size: 34rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.secondary-button {
+		margin-top: 10rpx;
+		height: 84rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.secondary-text {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+</style>

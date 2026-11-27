@@ -1,99 +1,108 @@
 <template>
 	<scroll-view class="page" direction="vertical" :show-scrollbar="false">
-		<view class="hero">
-			<image class="logo" src="/static/brand/app-logo.png" mode="aspectFit"></image>
-			<text class="brand">见面聊</text>
-			<text class="slogan">见面聊，安心见</text>
-		</view>
+		<view class="content">
+			<view class="brand-row">
+				<image class="brand-logo" src="/static/brand/app-logo.png" mode="aspectFit"></image>
+				<view class="brand-copy">
+					<view class="brand-title-row">
+						<text class="brand-name">FaceTo</text>
+						<text class="brand-sub-name">见面聊</text>
+					</view>
+					<text class="brand-slogan">见面聊，安心见</text>
+				</view>
+			</view>
 
-		<view class="form-card">
-			<text class="section-title">手机号登录</text>
-			<input
-				class="input"
-				type="number"
-				:value="phone"
-				maxlength="11"
-				placeholder="请输入手机号"
-				placeholder-class="placeholder"
-				@input="onPhoneInput"
-			/>
-			<view class="code-row">
+			<text class="page-title">登录 / 注册</text>
+			<text class="page-subtitle">使用手机号与验证码继续</text>
+
+			<view class="field-box">
+				<text class="country-code">+86</text>
+				<view class="field-divider"></view>
 				<input
-					class="input code-input"
+					class="field-input"
+					type="number"
+					:value="phone"
+					maxlength="11"
+					placeholder="请输入手机号"
+					placeholder-class="field-placeholder"
+					@input="onPhoneInput"
+				/>
+			</view>
+
+			<view class="field-box">
+				<input
+					class="field-input"
 					type="number"
 					:value="code"
 					maxlength="6"
 					placeholder="请输入验证码"
-					placeholder-class="placeholder"
+					placeholder-class="field-placeholder"
 					@input="onCodeInput"
 				/>
+				<view class="code-divider"></view>
 				<view class="code-button" :class="sendingCode ? 'code-button-disabled' : ''" @click="sendCode">
 					<text class="code-button-text">{{ sendingCode ? '发送中...' : '获取验证码' }}</text>
 				</view>
 			</view>
 
-			<view class="agreement" @click="agreed = !agreed">
-				<view class="checkbox">{{ agreed ? '✓' : '' }}</view>
-				<text class="agreement-text">已阅读并同意用户协议与隐私政策</text>
+			<view class="login-button" :class="submitting ? 'login-button-disabled' : ''" @click="submitPhoneLogin">
+				<text class="login-button-text">{{ submitting ? '登录中...' : '登录 / 注册' }}</text>
+			</view>
+			<text class="login-hint">请先填写手机号和验证码</text>
+			<view class="password-row" @click="openPasswordLogin">
+				<text class="password-link">账号密码登录</text>
 			</view>
 
-			<facetof-button :label="submitting ? '登录中...' : '登录'" tone="gradient" :disabled="submitting" @press="submitPhoneLogin"></facetof-button>
-
+			<!-- #ifdef APP -->
 			<view class="divider">
 				<view class="divider-line"></view>
 				<text class="divider-text">其他登录方式</text>
 				<view class="divider-line"></view>
 			</view>
 
-			<view class="social-row">
-				<view class="social-button" @click="wechatLogin">
-					<text class="social-icon wechat">微</text>
-					<text class="social-label">微信登录</text>
-				</view>
-				<view class="social-button social-button-secondary" @click="appleLogin">
-					<text class="social-icon apple">A</text>
-					<text class="social-label">Apple 登录</text>
-				</view>
+			<view class="social-button" @click="wechatLogin">
+				<image class="social-icon" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+				<text class="social-label">微信一键登录</text>
 			</view>
+			<!-- #endif -->
+
+			<!-- #ifdef APP-IOS -->
+			<view v-if="isIOS" class="social-button" @click="appleLogin">
+				<image class="social-icon" src="/static/ui/icon-apple.png" mode="aspectFit"></image>
+				<text class="social-label">通过 Apple 登录</text>
+			</view>
+			<!-- #endif -->
 
 			<view class="guest-row" @click="continueAsGuest">
 				<text class="guest-text">暂不登录，先看看公开内容</text>
 			</view>
-		</view>
 
-		<view v-if="devTestEnabled" class="dev-card">
-			<view class="dev-title-row">
-				<text class="section-title">开发测试登录</text>
-				<status-pill label="仅开发环境" tone="warning"></status-pill>
+			<view class="agreement" @click="agreed = !agreed">
+				<view class="checkbox">
+					<image v-if="agreed" class="checkbox-icon" src="/static/ui/icon-check.png" mode="aspectFit"></image>
+				</view>
+				<text class="agreement-text">我已阅读并同意</text>
+				<text class="agreement-link" @click.stop="openTerms">《用户协议》</text>
+				<text class="agreement-text">与</text>
+				<text class="agreement-link" @click.stop="openPrivacy">《隐私政策》</text>
 			</view>
-			<text class="dev-tip">用于验证身份、申请和权限状态，不代表真实登录或真实审核结果。</text>
-			<view class="test-grid">
-				<view class="test-button" @click="testLogin('normal')">
-					<text class="test-button-title">普通用户</text>
-					<text class="test-button-desc">无服务者申请</text>
-				</view>
-				<view class="test-button" @click="testLogin('pending')">
-					<text class="test-button-title">审核中</text>
-					<text class="test-button-desc">服务者申请待审核</text>
-				</view>
-				<view class="test-button" @click="testLogin('approved')">
-					<text class="test-button-title">审核通过</text>
-					<text class="test-button-desc">显示工作台入口</text>
-				</view>
-				<view class="test-button" @click="testLogin('rejected')">
-					<text class="test-button-title">审核拒绝</text>
-					<text class="test-button-desc">可修改后重新提交</text>
-				</view>
-			</view>
+			<text class="agreement-hint">登录前，请先阅读并勾选同意以上协议</text>
+
+			<view class="bottom-space"></view>
 		</view>
 	</scroll-view>
 </template>
 
 <script setup lang="uts">
+
 	import FacetofButton from '../../components/facetof-button.uvue'
 	import StatusPill from '../../components/status-pill.uvue'
-	import { loginWithPhone, loginWithTestAccount, requestAppleLogin, requestWechatLogin, sendSmsCode } from '../../services/service-container.uts'
+	import { loginWithPhone, loginWithTestAccount, requestAppleLogin, requestWechatLogin, sendSmsCode, syncProviderLocationAfterLogin } from '../../services/service-container.uts'
 	import { finishAuthenticatedNavigation } from '../../router/route-guard.uts'
+	import { sessionState } from '../../state/session-state.uts'
+
+	// Apple 登录仅 iOS 可用（后端亦只支持 iOS App）
+	const isIOS = ref(uni.getSystemInfoSync().platform == 'ios')
 
 	const phone = ref('')
 	const code = ref('')
@@ -145,18 +154,64 @@
 				return
 			}
 			showOutcome(true, '登录成功')
-			finishAuthenticatedNavigation('')
+			syncProviderLocationAfterLogin().then(() => {
+				finishAuthenticatedNavigation('')
+			})
 		})
 	}
 
 	function wechatLogin() {
-		const result = requestWechatLogin()
-		showOutcome(result.ok, result.message)
+		requestWechatLogin().then((result) => {
+			showOutcome(result.ok, result.message)
+			if (!result.ok) {
+				return
+			}
+			if (sessionState.requiresPhoneBinding) {
+				uni.navigateTo({
+					url: '/pages/login/bind-phone'
+				})
+				return
+			}
+			syncProviderLocationAfterLogin().then(() => {
+				finishAuthenticatedNavigation('')
+			})
+		})
 	}
 
 	function appleLogin() {
-		const result = requestAppleLogin()
-		showOutcome(result.ok, result.message)
+		requestAppleLogin().then((result) => {
+			showOutcome(result.ok, result.message)
+			if (!result.ok) {
+				return
+			}
+			if (sessionState.requiresPhoneBinding) {
+				uni.navigateTo({
+					url: '/pages/login/bind-phone'
+				})
+				return
+			}
+			syncProviderLocationAfterLogin().then(() => {
+				finishAuthenticatedNavigation('')
+			})
+		})
+	}
+
+	function openPasswordLogin() {
+		uni.navigateTo({
+			url: '/pages/login/password-login'
+		})
+	}
+
+	function openTerms() {
+		uni.navigateTo({
+			url: '/pages/agreement/viewer?code=terms'
+		})
+	}
+
+	function openPrivacy() {
+		uni.navigateTo({
+			url: '/pages/agreement/viewer?code=privacy'
+		})
 	}
 
 	function continueAsGuest() {
@@ -171,235 +226,266 @@
 			showOutcome(false, result.message)
 			return
 		}
-		finishAuthenticatedNavigation('测试账号已就绪')
+		syncProviderLocationAfterLogin().then(() => {
+			finishAuthenticatedNavigation('测试账号已就绪')
+		})
 	}
 </script>
 
 <style lang="scss">
 	.page {
 		flex: 1;
-		padding: 32px $facetof-space-page 40px;
-		background-color: $facetof-color-warm-background;
+		min-height: 0;
+		background-color: #FFF7F5;
 	}
 
-	.hero {
-		align-items: center;
-		margin: 12px 0 28px;
+	.content {
+		padding: 40rpx 44rpx 30rpx;
 	}
 
-	.logo {
-		width: 72px;
-		height: 72px;
-	}
-
-	.brand {
-		margin-top: 10px;
-		font-size: 28px;
-		font-weight: 700;
-		color: $facetof-color-ink;
-	}
-
-	.slogan {
-		margin-top: 6px;
-		font-size: 14px;
-		color: $facetof-color-secondary-text;
-	}
-
-	.form-card,
-	.dev-card {
-		padding: $facetof-space-card;
-		background-color: $facetof-color-background;
-		border: 1px solid $facetof-color-border;
-		border-radius: $facetof-radius-card;
-	}
-
-	.dev-card {
-		margin-top: 16px;
-	}
-
-	.section-title {
-		font-size: 18px;
-		font-weight: 600;
-		color: $facetof-color-ink;
-	}
-
-	.input {
-		height: 48px;
-		margin-top: 14px;
-		padding: 0 14px;
-		font-size: 15px;
-		color: $facetof-color-ink;
-		background-color: $facetof-color-warm-background;
-		border: 1px solid $facetof-color-border;
-		border-radius: $facetof-radius-control;
-	}
-
-	.placeholder {
-		color: #B5AAA5;
-	}
-
-	.code-row {
+	.brand-row {
 		flex-direction: row;
 		align-items: center;
 	}
 
-	.code-input {
+	.brand-logo {
+		width: 96rpx;
+		height: 96rpx;
+		margin-right: 20rpx;
+	}
+
+	.brand-copy {
+		flex-direction: column;
+	}
+
+	.brand-title-row {
+		flex-direction: row;
+		align-items: flex-end;
+	}
+
+	.brand-name {
+		font-size: 46rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.brand-sub-name {
+		margin-left: 12rpx;
+		font-size: 38rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.brand-slogan {
+		margin-top: 8rpx;
+		font-size: 26rpx;
+		color: #6E625C;
+	}
+
+	.page-title {
+		margin-top: 64rpx;
+		font-size: 48rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.page-subtitle {
+		margin-top: 18rpx;
+		font-size: 24rpx;
+		color: #6E625C;
+	}
+
+	.field-box {
+		margin-top: 34rpx;
+		height: 112rpx;
+		padding: 0 32rpx;
+		flex-direction: row;
+		align-items: center;
+		background-color: #FFF1EE;
+		border: 1rpx solid #F7D8CE;
+		border-radius: 24rpx;
+	}
+
+	.country-code {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #1F1A17;
+	}
+
+	.field-divider,
+	.code-divider {
+		width: 1rpx;
+		height: 44rpx;
+		background-color: #E8C6BA;
+	}
+
+	.field-divider {
+		margin: 0 26rpx;
+	}
+
+	.code-divider {
+		margin: 0 28rpx;
+	}
+
+	.field-input {
 		flex: 1;
+		height: 100%;
+		font-size: 32rpx;
+		color: #1F1A17;
+	}
+
+	.field-placeholder {
+		font-size: 32rpx;
+		color: #BEB2AC;
 	}
 
 	.code-button {
-		height: 48px;
-		margin-top: 14px;
-		margin-left: 10px;
-		padding: 0 14px;
-		align-items: center;
-		justify-content: center;
-		background-color: $facetof-color-warm-background;
-		border: 1px solid $facetof-color-border;
-		border-radius: $facetof-radius-control;
-	}
-
-	.code-button-text {
-		font-size: 13px;
-		color: $facetof-color-primary;
+		padding: 14rpx 8rpx;
 	}
 
 	.code-button-disabled {
-		opacity: 0.55;
+		opacity: 0.5;
 	}
 
-	.agreement {
-		flex-direction: row;
-		align-items: center;
-		margin: 18px 0;
+	.code-button-text {
+		font-size: 30rpx;
+		font-weight: 600;
+		color: #1F1A17;
 	}
 
-	.checkbox {
-		width: 20px;
-		height: 20px;
+	.login-button {
+		margin-top: 44rpx;
+		height: 112rpx;
 		align-items: center;
 		justify-content: center;
-		font-size: 13px;
-		color: #FFFFFF;
-		background-color: $facetof-color-primary;
-		border-radius: 6px;
+		background-image: linear-gradient(to right, #FD5A6B, #FCAE59);
+		border-radius: 24rpx;
 	}
 
-	.agreement-text {
-		margin-left: 8px;
-		font-size: 12px;
-		color: $facetof-color-secondary-text;
+	.login-button-disabled {
+		opacity: 0.6;
+	}
+
+	.login-button-text {
+		font-size: 32rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.login-hint {
+		margin-top: 22rpx;
+		font-size: 27rpx;
+		color: #8D817B;
+		text-align: center;
+		align-self: center;
 	}
 
 	.divider {
+		margin-top: 56rpx;
 		flex-direction: row;
 		align-items: center;
-		margin: 22px 0 16px;
 	}
 
 	.divider-line {
 		flex: 1;
-		height: 1px;
-		background-color: $facetof-color-border;
+		height: 1rpx;
+		background-color: #EADCD5;
 	}
 
 	.divider-text {
-		margin: 0 12px;
-		font-size: 12px;
-		color: $facetof-color-secondary-text;
-	}
-
-	.social-row {
-		flex-direction: row;
+		margin: 0 26rpx;
+		font-size: 27rpx;
+		color: #8D817B;
 	}
 
 	.social-button {
-		flex: 1;
-		height: 46px;
+		margin-top: 30rpx;
+		height: 112rpx;
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
-		background-color: $facetof-color-warm-background;
-		border: 1px solid $facetof-color-border;
-		border-radius: $facetof-radius-control;
-	}
-
-	.social-button-secondary {
-		margin-left: 10px;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F0D9D1;
+		border-radius: 26rpx;
 	}
 
 	.social-icon {
-		width: 24px;
-		height: 24px;
-		align-items: center;
-		justify-content: center;
-		font-size: 12px;
-		font-weight: 700;
-		color: #FFFFFF;
-		border-radius: 50%;
-	}
-
-	.wechat {
-		background-color: #10B981;
-	}
-
-	.apple {
-		background-color: $facetof-color-ink;
+		width: 52rpx;
+		height: 52rpx;
+		margin-right: 18rpx;
 	}
 
 	.social-label {
-		margin-left: 8px;
-		font-size: 13px;
-		color: $facetof-color-ink;
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #1F1A17;
 	}
 
 	.guest-row {
-		margin-top: 18px;
+		margin-top: 30rpx;
 		align-items: center;
 	}
 
 	.guest-text {
-		font-size: 13px;
-		color: $facetof-color-secondary-text;
+		font-size: 26rpx;
+		color: #B0846F;
 	}
 
-	.dev-title-row {
+	.password-row {
+		margin-top: 18rpx;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+
+	.password-link {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #FD5A6B;
+	}
+
+	.agreement {
+		margin-top: 72rpx;
 		flex-direction: row;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: center;
 	}
 
-	.dev-tip {
-		margin-top: 8px;
-		font-size: 12px;
-		line-height: 18px;
-		color: $facetof-color-secondary-text;
+	.checkbox {
+		width: 40rpx;
+		height: 40rpx;
+		margin-right: 12rpx;
+		align-items: center;
+		justify-content: center;
+		border: 1rpx solid #C9A99E;
+		border-radius: 12rpx;
+		background-color: #FFFFFF;
 	}
 
-	.test-grid {
-		flex-direction: row;
-		flex-wrap: wrap;
-		margin-top: 12px;
+	.checkbox-icon {
+		width: 32rpx;
+		height: 32rpx;
 	}
 
-	.test-button {
-		width: 48%;
-		margin: 1% 1% 0 0;
-		padding: 12px;
-		background-color: $facetof-color-weak-background;
-		border: 1px solid $facetof-color-border;
-		border-radius: 12px;
+	.agreement-text {
+		font-size: 26rpx;
+		color: #6E625C;
 	}
 
-	.test-button-title {
-		font-size: 14px;
+	.agreement-link {
+		font-size: 26rpx;
 		font-weight: 600;
-		color: $facetof-color-ink;
+		color: #E2596B;
 	}
 
-	.test-button-desc {
-		margin-top: 4px;
-		font-size: 11px;
-		color: $facetof-color-secondary-text;
+	.agreement-hint {
+		margin-top: 16rpx;
+		font-size: 24rpx;
+		color: #B7A9A1;
+		text-align: center;
+		align-self: center;
+	}
+
+	.bottom-space {
+		height: 30rpx;
 	}
 </style>

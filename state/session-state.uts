@@ -1,4 +1,6 @@
 import { AuthUser, PendingIntent } from '../types/models.uts'
+import { clearBusinessCaches } from '../services/cache-store.uts'
+import { clearChatCaches } from '../services/chat-cache.uts'
 
 type SessionState = {
   loggedIn: boolean,
@@ -18,6 +20,7 @@ type SessionState = {
   refreshExpiresAt: number,
   userStatus: string,
   requiresIdentitySelection: boolean,
+  requiresPhoneBinding: boolean,
   primaryRole: string,
   defaultWorkspace: string,
   providerStatus: string
@@ -43,6 +46,7 @@ export const sessionState = reactive({
   refreshExpiresAt: 0,
   userStatus: '',
   requiresIdentitySelection: false,
+  requiresPhoneBinding: false,
   primaryRole: '',
   defaultWorkspace: '',
   providerStatus: ''
@@ -76,6 +80,7 @@ function loadSession() {
     sessionState.refreshExpiresAt = typeof saved.refreshExpiresAt == 'number' ? saved.refreshExpiresAt : 0
     sessionState.userStatus = typeof saved.userStatus == 'string' ? saved.userStatus : ''
     sessionState.requiresIdentitySelection = saved.requiresIdentitySelection == true
+    sessionState.requiresPhoneBinding = saved.requiresPhoneBinding == true
     sessionState.primaryRole = typeof saved.primaryRole == 'string' ? saved.primaryRole : ''
     sessionState.defaultWorkspace = typeof saved.defaultWorkspace == 'string' ? saved.defaultWorkspace : ''
     sessionState.providerStatus = typeof saved.providerStatus == 'string' ? saved.providerStatus : ''
@@ -98,6 +103,7 @@ export function setLoginUser(user: AuthUser) {
   sessionState.refreshExpiresAt = 0
   sessionState.userStatus = ''
   sessionState.requiresIdentitySelection = false
+  sessionState.requiresPhoneBinding = false
   sessionState.primaryRole = ''
   sessionState.defaultWorkspace = ''
   sessionState.providerStatus = ''
@@ -112,7 +118,8 @@ export function setAuthSession(
   expiresIn: number,
   refreshExpiresIn: number,
   userStatus: string,
-  requiresIdentitySelection: boolean
+  requiresIdentitySelection: boolean,
+  requiresPhoneBinding: boolean = false
 ) {
   sessionState.loggedIn = true
   sessionState.userId = user.id
@@ -125,11 +132,34 @@ export function setAuthSession(
   sessionState.refreshExpiresAt = Date.now() + refreshExpiresIn * 1000
   sessionState.userStatus = userStatus
   sessionState.requiresIdentitySelection = requiresIdentitySelection
+  sessionState.requiresPhoneBinding = requiresPhoneBinding
   sessionState.primaryRole = ''
   sessionState.defaultWorkspace = ''
   sessionState.providerStatus = ''
   if (requiresIdentitySelection) {
     sessionState.identity = 'unset'
+  }
+  persistSession()
+}
+
+// 401 静默刷新成功后仅更新令牌字段，保留身份、权限等业务状态。
+export function updateTokens(
+  accessToken: string,
+  refreshToken: string,
+  tokenType: string,
+  expiresIn: number,
+  refreshExpiresIn: number
+) {
+  sessionState.accessToken = accessToken
+  if (refreshToken.length > 0) {
+    sessionState.refreshToken = refreshToken
+  }
+  if (tokenType.length > 0) {
+    sessionState.tokenType = tokenType
+  }
+  sessionState.tokenExpiresAt = Date.now() + expiresIn * 1000
+  if (refreshExpiresIn > 0) {
+    sessionState.refreshExpiresAt = Date.now() + refreshExpiresIn * 1000
   }
   persistSession()
 }
@@ -214,6 +244,9 @@ export function isLoginSessionExpired(): boolean {
 
 // 退出登录后清理全部账号派生状态，下一次登录以后端会话重新判断身份和申请状态。
 export function logout() {
+  // 退出登录同步清空业务缓存与聊天缓存（隐私）
+  clearBusinessCaches()
+  clearChatCaches()
   sessionState.loggedIn = false
   sessionState.userId = ''
   sessionState.displayName = ''
@@ -231,6 +264,7 @@ export function logout() {
   sessionState.refreshExpiresAt = 0
   sessionState.userStatus = ''
   sessionState.requiresIdentitySelection = false
+  sessionState.requiresPhoneBinding = false
   sessionState.primaryRole = ''
   sessionState.defaultWorkspace = ''
   sessionState.providerStatus = ''

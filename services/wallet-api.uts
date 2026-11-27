@@ -1,0 +1,177 @@
+import {
+  WalletLoadResult,
+  WalletSummary,
+  WalletTransaction,
+  WalletTransactionListResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function amountText(amountMinor: number): string {
+  return (amountMinor / 100).toFixed(2)
+}
+
+function firstString(source: any, keys: string[]): string {
+  if (source == null) {
+    return ''
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const value = stringValue(source, keys[i])
+    if (value.length > 0) {
+      return value
+    }
+  }
+  return ''
+}
+
+function transactionTypeLabel(value: string): string {
+  if (value == 'ORDER_PAYMENT' || value == 'PAYMENT' || value == 'EXPENSE') {
+    return '支出'
+  }
+  if (value == 'ORDER_REFUND' || value == 'REFUND' || value == 'INCOME') {
+    return '收入'
+  }
+  if (value == 'TOPUP' || value == 'RECHARGE') {
+    return '充值'
+  }
+  if (value == 'WITHDRAWAL' || value == 'WITHDRAW') {
+    return '提现'
+  }
+  return value.length > 0 ? value : '交易'
+}
+
+function transactionIconType(direction: string, transactionType: string): string {
+  const type = transactionTypeLabel(transactionType)
+  if (direction == 'CREDIT' || direction == 'IN' || type == '收入' || type == '充值') {
+    return type == '充值' ? 'recharge' : 'income'
+  }
+  if (type == '提现') {
+    return 'withdraw'
+  }
+  return 'expense'
+}
+
+function mapTransaction(data: any): WalletTransaction {
+  const direction = firstString(data, ['direction', 'entry_type'])
+  const transactionType = firstString(data, ['transaction_type', 'type'])
+  const amountMinor = numberValue(data, 'amount_minor')
+  const rawAmount = firstString(data, ['amount_display', 'amount'])
+  const sign = direction == 'CREDIT' || direction == 'IN' ? '+' : '-'
+  let amount = rawAmount
+  if (amount.length == 0) {
+    amount = sign + '¥' + amountText(amountMinor)
+  } else if (amount.indexOf('+') != 0 && amount.indexOf('-') != 0 && amount.indexOf('¥') != 0) {
+    amount = sign + '¥' + amount
+  }
+  // 交易类型/方向优先使用后端中文展示字段，不再显示枚举值
+  const typeText = firstString(data, ['transaction_type_text', 'type_text'])
+  const displayType = typeText.length > 0 ? typeText : transactionTypeLabel(transactionType)
+  return {
+    id: firstString(data, ['transaction_no', 'id', 'transaction_id']),
+    type: displayType,
+    title: firstString(data, ['title', 'summary', 'remark']).length > 0 ? firstString(data, ['title', 'summary', 'remark']) : displayType,
+    subtitle: firstString(data, ['business_type', 'business_no', 'description']),
+    time: firstString(data, ['created_at', 'occurred_at', 'transaction_time']),
+    amount: amount,
+    status: firstString(data, ['status_text', 'status']).length > 0 ? firstString(data, ['status_text', 'status']) : '已完成',
+    iconType: transactionIconType(direction, transactionType)
+  }
+}
+
+function transactionListSource(data: any): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  const keys = ['items', 'results', 'records', 'transactions', 'list']
+  for (let i = 0; i < keys.length; i++) {
+    const value = data[keys[i]]
+    if (value == null) {
+      continue
+    }
+    if (value['length'] != null) {
+      return value
+    }
+    const nestedList = transactionListSource(value)
+    if (nestedList != null) {
+      return nestedList
+    }
+  }
+  const nested = data['data']
+  if (nested != null && nested != data) {
+    return transactionListSource(nested)
+  }
+  return null
+}
+
+export function getWalletSummary(): Promise<WalletLoadResult> {
+  return requestGet('/wallet/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'WALLET_FAILED',
+        message: businessMessage(result),
+        summary: null
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'WALLET_EMPTY',
+        message: '钱包数据为空',
+        summary: null
+      }
+    }
+    const summary: WalletSummary = {
+      availableAmount: amountText(numberValue(data, 'available_amount_minor')),
+      frozenAmount: amountText(numberValue(data, 'frozen_amount_minor')),
+      frozenDescription: numberValue(data, 'frozen_amount_minor') > 0 ? '冻结金额暂不可用' : '当前没有冻结金额',
+      paymentName: '余额支付',
+      cardTail: '',
+      transactions: []
+    }
+    return {
+      ok: true,
+      code: 'WALLET_LOADED',
+      message: '钱包余额已加载',
+      summary: summary
+    }
+  })
+}
+
+export function getWalletTransactions(): Promise<WalletTransactionListResult> {
+  return requestGet('/wallet/transactions/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'WALLET_TRANSACTIONS_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const source = transactionListSource(payload(result.body))
+    const items: WalletTransaction[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapTransaction(source[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'WALLET_TRANSACTIONS_LOADED',
+      message: '交易记录已加载',
+      items: items
+    }
+  })
+}

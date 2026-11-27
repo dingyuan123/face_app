@@ -4,33 +4,72 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">{{ pageTitle }}</text>
 					<view class="nav-placeholder"></view>
 				</view>
 
 				<view class="media-card">
-					<view class="media-head">
-						<text class="section-title">添加图片</text>
-						<text class="section-count">{{ images.length }}/9</text>
+					<view class="type-tabs">
+						<view class="type-tab" :class="momentType == 'IMAGE_TEXT' ? 'type-tab-active' : ''" @click="switchType('IMAGE_TEXT')">
+							<text class="type-tab-text" :class="momentType == 'IMAGE_TEXT' ? 'type-tab-text-active' : ''">图文动态</text>
+						</view>
+						<view class="type-tab" :class="momentType == 'VIDEO' ? 'type-tab-active' : ''" @click="switchType('VIDEO')">
+							<text class="type-tab-text" :class="momentType == 'VIDEO' ? 'type-tab-text-active' : ''">视频动态</text>
+						</view>
 					</view>
 
-					<view class="media-grid">
+					<view class="media-head">
+						<text class="section-title">{{ momentType == 'VIDEO' ? '添加视频' : '添加图片' }}</text>
+						<text class="section-count">{{ momentType == 'VIDEO' ? (videoPath.length > 0 ? '1/1' : '0/1') : images.length.toString() + '/9' }}</text>
+					</view>
+
+					<view v-if="momentType == 'VIDEO'" class="video-block">
+						<view v-if="videoPath.length > 0" class="video-preview">
+							<video class="preview-video" :src="videoPath" controls></video>
+							<view class="remove-button" @click="removeVideo">
+								<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
+							</view>
+						</view>
+						<view v-else class="add-media video-add" @click="chooseVideo">
+							<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
+							<text class="add-text">选择视频（MP4，60 秒内）</text>
+						</view>
+
+						<view class="cover-row">
+							<view class="cover-copy">
+								<text class="cover-title">视频封面（必填）</text>
+								<text class="cover-desc">视频动态需单独上传一张图片封面</text>
+							</view>
+							<view v-if="coverPath.length > 0" class="cover-preview">
+								<image class="cover-image" :src="coverPath" mode="aspectFill"></image>
+								<view class="remove-button" @click="removeCover">
+									<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+								</view>
+							</view>
+							<view v-else class="add-cover" @click="chooseCover">
+								<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
+								<text class="add-cover-text">选择封面</text>
+							</view>
+						</view>
+					</view>
+
+					<view v-if="momentType == 'IMAGE_TEXT'" class="media-grid">
 						<view v-for="(image, index) in images" :key="image" class="media-preview">
 							<image class="preview-image" :src="image" mode="aspectFill"></image>
 							<view class="remove-button" @click="removeImage(index)">
-								<text class="remove-text">×</text>
+								<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 							</view>
 						</view>
 
 						<view v-if="images.length < 9" class="add-media" @click="chooseImages">
-							<text class="add-plus">＋</text>
+							<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 							<text class="add-text">添加图片</text>
 						</view>
 					</view>
 
-					<view class="media-actions">
+					<view v-if="momentType == 'IMAGE_TEXT'" class="media-actions">
 						<view class="media-action" @click="chooseImages">
 							<text class="media-action-icon">▧</text>
 							<text class="media-action-text">从相册选择</text>
@@ -57,7 +96,7 @@
 							<text class="setting-label">挂载服务</text>
 							<text class="setting-value">{{ serviceDisplay }}</text>
 						</view>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
 					<view class="visibility-row">
@@ -76,7 +115,7 @@
 				</view>
 
 				<view class="policy-row">
-					<view class="policy-check">✓</view>
+					<image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 					<text class="policy-text">发布内容应真实友善，不包含隐私和违法信息</text>
 				</view>
 				<view class="bottom-space"></view>
@@ -148,8 +187,13 @@
 	const editId = ref('')
 	const expectedVersion = ref(0)
 	const pageTitle = ref('发布动态')
+	const momentType = ref('IMAGE_TEXT')
 	const images = ref<string[]>([])
 	const imageMediaIds = ref<string[]>([])
+	const videoPath = ref('')
+	const videoMediaId = ref('')
+	const coverPath = ref('')
+	const coverMediaId = ref('')
 	const content = ref('')
 	const visibility = ref('PUBLIC')
 	const allowRecommend = ref(true)
@@ -164,7 +208,13 @@
 	})
 
 	const canSubmit = computed(() : boolean => {
-		return content.value.trim().length > 0 && images.value.length > 0
+		if (content.value.trim().length == 0) {
+			return false
+		}
+		if (momentType.value == 'VIDEO') {
+			return videoPath.value.length > 0 && (coverPath.value.length > 0 || coverMediaId.value.length > 0)
+		}
+		return images.value.length > 0
 	})
 
 	const serviceDisplay = computed(() : string => {
@@ -177,6 +227,46 @@
 
 	function toggleRecommend() {
 		allowRecommend.value = !allowRecommend.value
+	}
+
+	function switchType(type: string) {
+		if (momentType.value == type) {
+			return
+		}
+		momentType.value = type
+	}
+
+	function chooseVideo() {
+		uni.chooseVideo({
+			sourceType: ['album', 'camera'],
+			maxDuration: 60,
+			success: (result) => {
+				videoPath.value = result.tempFilePath
+				videoMediaId.value = ''
+			}
+		})
+	}
+
+	function removeVideo() {
+		videoPath.value = ''
+		videoMediaId.value = ''
+	}
+
+	function chooseCover() {
+		uni.chooseImage({
+			count: 1,
+			success: (result) => {
+				if (result.tempFilePaths.length > 0) {
+					coverPath.value = result.tempFilePaths[0]
+					coverMediaId.value = ''
+				}
+			}
+		})
+	}
+
+	function removeCover() {
+		coverPath.value = ''
+		coverMediaId.value = ''
 	}
 
 	function chooseImages() {
@@ -259,8 +349,17 @@
 			expectedVersion.value = moment.version
 			pageTitle.value = '编辑动态'
 			content.value = moment.content
-			images.value = moment.mediaUrls.slice()
-			imageMediaIds.value = moment.mediaIds.slice()
+			if (moment.type == 'VIDEO') {
+				momentType.value = 'VIDEO'
+				videoPath.value = moment.videoUrl.length > 0 ? moment.videoUrl : (moment.mediaUrls.length > 0 ? moment.mediaUrls[0] : '')
+				videoMediaId.value = moment.mediaIds.length > 0 ? moment.mediaIds[0] : ''
+				coverPath.value = moment.coverImage
+				coverMediaId.value = moment.coverMediaId
+			} else {
+				momentType.value = 'IMAGE_TEXT'
+				images.value = moment.mediaUrls.slice()
+				imageMediaIds.value = moment.mediaIds.slice()
+			}
 			visibility.value = moment.visibility.length > 0 ? moment.visibility : 'PUBLIC'
 			allowRecommend.value = moment.allowRecommend
 			attachedServiceId.value = moment.attachedServiceId
@@ -280,7 +379,24 @@
 			})
 			return
 		}
-		if (images.value.length == 0) {
+		if (momentType.value == 'VIDEO') {
+			if (videoPath.value.length == 0) {
+				uni.showToast({
+					title: '请先选择视频',
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			if (coverPath.value.length == 0 && coverMediaId.value.length == 0) {
+				uni.showToast({
+					title: '视频动态需要上传图片封面',
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+		} else if (images.value.length == 0) {
 			uni.showToast({
 				title: '请至少添加一张图片',
 				position: 'bottom',
@@ -292,9 +408,12 @@
 		const draft: ProviderMomentDraftInput = {
 			id: editId.value,
 			expectedVersion: expectedVersion.value,
+			type: momentType.value,
 			content: content.value.trim(),
-			mediaPaths: images.value.slice(),
-			mediaIds: imageMediaIds.value.slice(),
+			mediaPaths: momentType.value == 'VIDEO' ? [videoPath.value] : images.value.slice(),
+			mediaIds: momentType.value == 'VIDEO' ? [videoMediaId.value] : imageMediaIds.value.slice(),
+			coverMediaPath: coverPath.value,
+			coverMediaId: coverMediaId.value,
 			visibility: visibility.value,
 			allowRecommend: allowRecommend.value,
 			attachedServiceId: attachedServiceId.value
@@ -410,6 +529,108 @@
 
 	.section-count {
 		font-size: 23rpx;
+		color: #8D817B;
+	}
+
+	.type-tabs {
+		margin-bottom: 22rpx;
+		flex-direction: row;
+	}
+
+	.type-tab {
+		height: 68rpx;
+		margin-right: 16rpx;
+		padding: 0 34rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF2ED;
+		border-radius: 34rpx;
+	}
+
+	.type-tab-active {
+		background-color: #FD5A6B;
+	}
+
+	.type-tab-text {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.type-tab-text-active {
+		color: #FFFFFF;
+	}
+
+	.video-block {
+		flex-direction: column;
+	}
+
+	.video-preview {
+		width: 100%;
+		height: 360rpx;
+		border-radius: 20rpx;
+		overflow: hidden;
+	}
+
+	.preview-video {
+		width: 100%;
+		height: 360rpx;
+	}
+
+	.video-add {
+		height: 280rpx;
+	}
+
+	.cover-row {
+		margin-top: 24rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.cover-copy {
+		flex: 1;
+		margin-right: 20rpx;
+		flex-direction: column;
+	}
+
+	.cover-title {
+		font-size: 27rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.cover-desc {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #8D817B;
+	}
+
+	.cover-preview {
+		width: 160rpx;
+		height: 160rpx;
+		border-radius: 16rpx;
+		overflow: hidden;
+	}
+
+	.cover-image {
+		width: 160rpx;
+		height: 160rpx;
+	}
+
+	.add-cover {
+		width: 160rpx;
+		height: 160rpx;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF2ED;
+		border-radius: 16rpx;
+	}
+
+	.add-cover-text {
+		margin-top: 8rpx;
+		font-size: 22rpx;
 		color: #8D817B;
 	}
 

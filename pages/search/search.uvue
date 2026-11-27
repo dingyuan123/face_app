@@ -47,7 +47,7 @@
 				</view>
 			</view>
 
-			<view class="hot-section">
+			<view v-if="hotKeywords.length > 0" class="hot-section">
 				<view class="hot-title-row">
 					<text class="hot-title">大家都在搜</text>
 					<image class="sparkle-icon" src="/static/search/sparkle.png" mode="aspectFit"></image>
@@ -85,16 +85,53 @@
 </template>
 
 <script setup lang="uts">
+	import { getTrendingSearchKeywordsData } from '../../services/service-container.uts'
+	import type { TrendingKeywordResult } from '../../types/models.uts'
+
+	const SEARCH_HISTORY_KEY = 'faceto.search.history'
 	const query = ref('')
-	const historyKeywords = ref<string[]>([
-		'台球助教',
-		'咖啡陪伴',
-		'桌游陪玩',
-		'羽毛球搭子',
-		'周末徒步',
-		'看展搭子'
-	])
-	const hotKeywords = ['台球助教', '咖啡陪伴', '桌游陪玩', '城市漫步', '健身搭子']
+	const historyKeywords = ref<string[]>([])
+	const hotKeywords = ref<string[]>([])
+
+	onShow(() => {
+		loadSearchHistory()
+		// 热搜词只用真实接口；没拿到数据或后端为空时整块不展示
+		hotKeywords.value = []
+		getTrendingSearchKeywordsData().then((result: TrendingKeywordResult) => {
+			if (result.ok && result.keywords.length > 0) {
+				hotKeywords.value = result.keywords
+			}
+		})
+	})
+
+	function loadSearchHistory() {
+		const raw = uni.getStorageSync(SEARCH_HISTORY_KEY)
+		const value = raw != null ? raw.toString() : ''
+		const items: string[] = []
+		if (value.length > 0) {
+			const parts = value.split('\n')
+			for (let i = 0; i < parts.length; i++) {
+				const keyword = parts[i].trim()
+				if (keyword.length > 0) {
+					items.push(keyword)
+				}
+			}
+		}
+		historyKeywords.value = items
+	}
+
+	// 搜索历史只存本地：最新在前、去重、最多 10 条
+	function saveSearchHistory(keyword: string) {
+		const items: string[] = []
+		items.push(keyword)
+		for (let i = 0; i < historyKeywords.value.length && items.length < 10; i++) {
+			if (historyKeywords.value[i] != keyword) {
+				items.push(historyKeywords.value[i])
+			}
+		}
+		historyKeywords.value = items
+		uni.setStorageSync(SEARCH_HISTORY_KEY, items.join('\n'))
+	}
 
 	function onQueryInput(event: InputEvent) {
 		query.value = event.detail.value
@@ -126,6 +163,7 @@
 			})
 			return
 		}
+		saveSearchHistory(value)
 		uni.navigateTo({
 			url: '/pages/search/results?query=' + encodeURIComponent(value)
 		})
@@ -133,6 +171,7 @@
 
 	function clearHistory() {
 		historyKeywords.value = []
+		uni.removeStorageSync(SEARCH_HISTORY_KEY)
 		uni.showToast({
 			title: '搜索历史已清空',
 			position: 'bottom',

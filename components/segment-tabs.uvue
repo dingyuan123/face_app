@@ -1,6 +1,6 @@
 <template>
+	<view class="segment-row" :class="['segment-row-' + variant, 'variant-' + variant]">
 	<scroll-view class="segment-scroll" direction="horizontal" :show-scrollbar="false">
-		<view class="segment-row" :class="['segment-row-' + variant, 'variant-' + variant]">
 			<view
 				v-for="item in items"
 				:key="item"
@@ -11,8 +11,8 @@
 				<text class="segment-label" :class="['segment-label-' + variant, active == item ? 'segment-label-active' : '']">{{ item }}</text>
 				<view v-if="variant == 'underline' && active == item" class="segment-indicator"></view>
 			</view>
-		</view>
 	</scroll-view>
+	</view>
 </template>
 
 <script setup lang="uts">
@@ -41,6 +41,8 @@
 <style>
 	.segment-scroll {
 		width: 100%;
+		flex-direction: row;
+		display: flex;
 	}
 
 	.segment-row {

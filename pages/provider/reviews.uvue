@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">评价管理</text>
 				<view class="nav-placeholder"></view>
@@ -11,9 +11,9 @@
 
 			<view class="rating-card">
 				<view class="rating-main">
-					<text class="rating-value">4.9</text>
+					<text class="rating-value">{{ summaryRating }}</text>
 					<text class="rating-stars">★★★★★</text>
-					<text class="rating-count">累计 126 条评价</text>
+					<text class="rating-count">累计 {{ summaryCount }} 条评价</text>
 				</view>
 				<view class="rating-divider"></view>
 				<view class="rating-bars">
@@ -46,7 +46,7 @@
 			</view>
 
 			<view class="notice-card">
-				<text class="notice-icon">✓</text>
+				<image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 				<text class="notice-text">真诚回复每一条评价，有助于建立用户信任。</text>
 			</view>
 
@@ -104,12 +104,39 @@
 </template>
 
 <script setup lang="uts">
-	import { getProviderReviewItems, replyProviderReview } from '../../services/service-container.uts'
-	import type { ProviderReviewItem } from '../../types/models.uts'
+	import { getProviderReviewItemsData, replyProviderReviewData } from '../../services/service-container.uts'
+	import type { ProviderReviewItem, ProviderReviewManagementListResult } from '../../types/models.uts'
 
-	const reviews = ref<ProviderReviewItem[]>(getProviderReviewItems())
+	const reviews = ref<ProviderReviewItem[]>([])
+	const summaryRating = ref('0.00')
+	const summaryCount = ref(0)
 	const replyingId = ref('')
 	const replyContent = ref('')
+	const submitting = ref(false)
+
+	onShow(() => {
+		loadReviews()
+	})
+
+	function loadReviews() {
+		getProviderReviewItemsData().then((result: ProviderReviewManagementListResult) => {
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const next: ProviderReviewItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				next.push(result.items[i])
+			}
+			reviews.value = next
+			summaryRating.value = result.averageRating
+			summaryCount.value = result.reviewCount
+		})
+	}
 
 	function ratingStars(rating: number): string {
 		if (rating >= 5) {
@@ -139,15 +166,29 @@
 	}
 
 	function submitReply() {
-		const result = replyProviderReview(replyingId.value, replyContent.value)
-		if (result.ok) {
-			reviews.value = getProviderReviewItems()
-			closeReply()
+		if (submitting.value || replyingId.value.length == 0) {
+			return
 		}
-		uni.showToast({
-			title: result.message,
-			position: 'bottom',
-			icon: result.ok ? 'success' : 'error'
+		if (replyContent.value.trim().length == 0) {
+			uni.showToast({
+				title: '请填写回复内容',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		submitting.value = true
+		replyProviderReviewData(replyingId.value, replyContent.value.trim()).then((result: ProviderReviewManagementListResult) => {
+			submitting.value = false
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'none'
+			})
+			if (result.ok) {
+				closeReply()
+				loadReviews()
+			}
 		})
 	}
 

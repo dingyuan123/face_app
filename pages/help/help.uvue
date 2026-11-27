@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">客服帮助</text>
 				<view class="nav-placeholder"></view>
@@ -25,16 +25,24 @@
 				<text class="intro-desc">选择下方分类，快速找到答案</text>
 			</view>
 
-			<view class="faq-grid">
-				<view v-for="item in faqItems" :key="item.title" class="faq-card" @click="openFaq(item.title)">
-					<view class="faq-icon" :class="item.tone">
-						<text class="faq-icon-text">{{ item.icon }}</text>
+			<view v-if="faqCategories.length > 1" class="category-row">
+				<view v-for="cat in faqCategories" :key="cat" class="category-chip" :class="activeCategory == cat ? 'category-chip-active' : ''" @click="selectCategory(cat)">
+					<text class="category-chip-text" :class="activeCategory == cat ? 'category-chip-text-active' : ''">{{ categoryLabel(cat) }}</text>
+				</view>
+			</view>
+
+			<view v-if="filteredFaqs.length == 0" class="faq-empty">
+				<text class="faq-empty-title">暂无相关帮助内容</text>
+				<text class="faq-empty-desc">换个关键词试试，或直接提交工单</text>
+			</view>
+
+			<view v-else class="faq-list">
+				<view v-for="item in filteredFaqs" :key="item.id" class="faq-item" @click="toggleFaq(item.id)">
+					<view class="faq-item-head">
+						<text class="faq-item-question">{{ item.question }}</text>
+						<image class="ui-icon" :src="expandedFaqId == item.id ? '/static/ui/icon-chevron-down.png' : '/static/ui/icon-chevron-right.png'" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
-					<view class="faq-copy">
-						<text class="faq-title">{{ item.title }}</text>
-						<text class="faq-desc">{{ item.desc }}</text>
-					</view>
-					<text class="faq-arrow">›</text>
+					<text v-if="expandedFaqId == item.id" class="faq-item-answer">{{ item.answer }}</text>
 				</view>
 			</view>
 
@@ -60,37 +68,109 @@
 </template>
 
 <script setup lang="uts">
+	import { getSupportFaqData } from '../../services/service-container.uts'
+	import type { SupportFaq } from '../../types/models.uts'
+	import { SUPPORT_TICKET_CREATE_ROUTE, SUPPORT_TICKETS_ROUTE } from '../../router/route-guard.uts'
+
 	const keyword = ref('')
-	const faqItems = [
-		{ title: '订单问题', desc: '预约、取消、退款与订单状态', icon: '单', tone: 'tone-brand' },
-		{ title: '支付问题', desc: '支付方式、余额与发票相关', icon: '¥', tone: 'tone-warm' },
-		{ title: '安全问题', desc: '见面安全、认证与平台保障', icon: '♢', tone: 'tone-brand' },
-		{ title: '账号问题', desc: '登录、资料、隐私与账号安全', icon: '♙', tone: 'tone-warm' }
-	]
+	const faqs = ref<SupportFaq[]>([])
+	const filteredFaqs = ref<SupportFaq[]>([])
+	const faqCategories = ref<string[]>(['全部'])
+	const activeCategory = ref('全部')
+	const expandedFaqId = ref(0)
+
+	onShow(() => {
+		loadFaqs()
+	})
+
+	function loadFaqs() {
+		getSupportFaqData().then((items: SupportFaq[]) => {
+			const next: SupportFaq[] = []
+			for (let i = 0; i < items.length; i++) {
+				next.push(items[i])
+			}
+			faqs.value = next
+			applyFaqFilter()
+		})
+	}
+
+	// 显式重建筛选结果，避免数组型 computed
+	function applyFaqFilter() {
+		const categories: string[] = ['全部']
+		for (let i = 0; i < faqs.value.length; i++) {
+			const category = faqs.value[i].category.length > 0 ? faqs.value[i].category : 'OTHER'
+			let exists = false
+			for (let j = 0; j < categories.length; j++) {
+				if (categories[j] == category) {
+					exists = true
+					break
+				}
+			}
+			if (!exists) {
+				categories.push(category)
+			}
+		}
+		faqCategories.value = categories
+
+		const key = keyword.value.trim()
+		const result: SupportFaq[] = []
+		for (let i = 0; i < faqs.value.length; i++) {
+			const item = faqs.value[i]
+			const category = item.category.length > 0 ? item.category : 'OTHER'
+			if (activeCategory.value != '全部' && category != activeCategory.value) {
+				continue
+			}
+			if (key.length > 0 && item.question.indexOf(key) < 0 && item.answer.indexOf(key) < 0) {
+				continue
+			}
+			result.push(item)
+		}
+		filteredFaqs.value = result
+	}
+
+	// FAQ 分类码与工单分类码统一映射为中文展示，不显示原始值
+	function categoryLabel(code: string): string {
+		if (code == 'ACCOUNT') {
+			return '账号问题'
+		}
+		if (code == 'ORDER') {
+			return '订单问题'
+		}
+		if (code == 'SAFETY') {
+			return '安全问题'
+		}
+		if (code == 'PAYMENT') {
+			return '支付问题'
+		}
+		if (code == 'REFUND') {
+			return '退款问题'
+		}
+		if (code == 'CONTENT') {
+			return '内容问题'
+		}
+		if (code == 'FEEDBACK') {
+			return '意见反馈'
+		}
+		return '其他问题'
+	}
+
+	function selectCategory(category: string) {
+		activeCategory.value = category
+		applyFaqFilter()
+	}
+
+	function toggleFaq(id: number) {
+		expandedFaqId.value = expandedFaqId.value == id ? 0 : id
+	}
 
 	function onKeywordInput(event: InputEvent) {
 		keyword.value = event.detail.value
+		applyFaqFilter()
 	}
 
 	function openFaq(title: string) {
 		uni.showToast({
 			title: title + '帮助内容将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
-	}
-
-	function openService() {
-		uni.showToast({
-			title: '在线客服将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
-	}
-
-	function openFeedback() {
-		uni.showToast({
-			title: '意见反馈将在后续阶段接入',
 			position: 'bottom',
 			icon: 'none'
 		})
@@ -104,6 +184,20 @@
 					url: '/pages/profile/profile'
 				})
 			}
+		})
+	}
+
+	// 在线客服：进入我的工单（工单消息即客服会话）
+	function openService() {
+		uni.navigateTo({
+			url: SUPPORT_TICKETS_ROUTE
+		})
+	}
+
+	// 意见反馈：直接进入工单提交（分类预选 FEEDBACK）
+	function openFeedback() {
+		uni.navigateTo({
+			url: SUPPORT_TICKET_CREATE_ROUTE + '?category=FEEDBACK'
 		})
 	}
 </script>
@@ -194,6 +288,91 @@
 		margin-top: 10rpx;
 		font-size: 25rpx;
 		color: #8D817B;
+	}
+
+	.category-row {
+		margin-top: 22rpx;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.category-chip {
+		margin-right: 14rpx;
+		margin-bottom: 12rpx;
+		padding: 12rpx 26rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 24rpx;
+	}
+
+	.category-chip-active {
+		background-color: #FD5A6B;
+		border-color: #FD5A6B;
+	}
+
+	.category-chip-text {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.category-chip-text-active {
+		color: #FFFFFF;
+		font-weight: 700;
+	}
+
+	.faq-empty {
+		margin-top: 20rpx;
+		padding: 50rpx 30rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 22rpx;
+	}
+
+	.faq-empty-title {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.faq-empty-desc {
+		margin-top: 8rpx;
+		font-size: 22rpx;
+		color: #B7A9A1;
+	}
+
+	.faq-list {
+		margin-top: 16rpx;
+	}
+
+	.faq-item {
+		margin-bottom: 14rpx;
+		padding: 24rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 20rpx;
+	}
+
+	.faq-item-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.faq-item-question {
+		flex: 1;
+		margin-right: 16rpx;
+		font-size: 27rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.faq-item-answer {
+		margin-top: 14rpx;
+		font-size: 24rpx;
+		color: #6E625C;
+		line-height: 38rpx;
 	}
 
 	.faq-grid {

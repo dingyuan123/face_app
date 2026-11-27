@@ -3,7 +3,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">设置</text>
 				<view class="nav-placeholder"></view>
@@ -12,25 +12,33 @@
 			<view class="section">
 				<text class="section-label">账号与安全</text>
 				<view class="setting-card">
-					<view class="setting-row">
+					<view class="setting-row" @click="openPhoneChange">
 						<view class="setting-icon">
 							<image class="setting-icon-image" src="/static/settings/icon-phone.png" mode="aspectFit"></image>
 						</view>
 						<text class="setting-name">手机号</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
-					<view class="setting-row">
+					<view class="setting-row" @click="openPassword">
 						<view class="setting-icon">
 							<image class="setting-icon-image" src="/static/settings/icon-password.png" mode="aspectFit"></image>
 						</view>
 						<text class="setting-name">登录密码</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
+					</view>
+					<view class="setting-divider"></view>
+					<view class="setting-row" @click="openAccountDeletion">
+						<view class="setting-icon">
+							<image class="setting-icon-image" src="/static/ui/icon-warning.png" mode="aspectFit"></image>
+						</view>
+						<text class="setting-name">账号注销</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 				</view>
 			</view>
 
-			<view class="section">
+			<view v-if="showAdvancedSettings" class="section">
 				<text class="section-label">隐私设置</text>
 				<view class="setting-card">
 					<view class="setting-row">
@@ -39,7 +47,7 @@
 						</view>
 						<text class="setting-name">个人资料可见范围</text>
 						<text class="setting-value">所有人</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
 					<view class="setting-row">
@@ -47,12 +55,12 @@
 							<image class="setting-icon-image" src="/static/settings/icon-blacklist.png" mode="aspectFit"></image>
 						</view>
 						<text class="setting-name">黑名单</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 				</view>
 			</view>
 
-			<view class="section">
+			<view v-if="showAdvancedSettings" class="section">
 				<text class="section-label">通知设置</text>
 				<view class="setting-card">
 					<view class="setting-row">
@@ -77,7 +85,7 @@
 				</view>
 			</view>
 
-			<view class="section">
+			<view v-if="showAdvancedSettings" class="section">
 				<text class="section-label">通用设置</text>
 				<view class="setting-card">
 					<view class="setting-row">
@@ -99,7 +107,7 @@
 						</view>
 						<text class="setting-name">清除缓存</text>
 						<text class="setting-value">128.6 MB</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
 					<view class="setting-row" @click="chooseLanguage">
@@ -108,7 +116,7 @@
 						</view>
 						<text class="setting-name">语言</text>
 						<text class="setting-value">简体中文</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 				</view>
 			</view>
@@ -116,12 +124,12 @@
 			<view class="section">
 				<text class="section-label">关于我们</text>
 				<view class="setting-card">
-					<view class="setting-row" @click="openAbout('产品介绍')">
+					<view class="setting-row" @click="openCompanyProfile">
 						<view class="setting-icon">
 							<image class="setting-icon-image" src="/static/settings/icon-product.png" mode="aspectFit"></image>
 						</view>
-						<text class="setting-name">产品介绍</text>
-						<text class="setting-arrow">›</text>
+						<text class="setting-name">公司简介</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
 					<view class="setting-row" @click="openAbout('用户协议')">
@@ -129,7 +137,7 @@
 							<image class="setting-icon-image" src="/static/settings/icon-agreement.png" mode="aspectFit"></image>
 						</view>
 						<text class="setting-name">用户协议</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 					<view class="setting-divider"></view>
 					<view class="setting-row" @click="openAbout('隐私政策')">
@@ -137,7 +145,7 @@
 							<image class="setting-icon-image" src="/static/settings/icon-privacy.png" mode="aspectFit"></image>
 						</view>
 						<text class="setting-name">隐私政策</text>
-						<text class="setting-arrow">›</text>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 					</view>
 				</view>
 			</view>
@@ -153,9 +161,12 @@
 </template>
 
 <script setup lang="uts">
-	import { logoutFromApi } from '../../services/service-container.uts'
+	import { COMPANY_PROFILE_ROUTE } from '../../router/route-guard.uts'
+	import { disconnectChatSocket, logoutFromApi } from '../../services/service-container.uts'
 
 	const orderNotice = ref(true)
+	// 隐私/通用/通知设置暂时隐藏，恢复时置为 true
+	const showAdvancedSettings = ref(false)
 	const interactionNotice = ref(false)
 	const autoplay = ref(true)
 
@@ -172,7 +183,7 @@
 
 	function clearCache() {
 		uni.showToast({
-			title: '缓存已清理（开发 Mock）',
+			title: '缓存已清理',
 			position: 'bottom',
 			icon: 'success'
 		})
@@ -186,7 +197,26 @@
 		})
 	}
 
+	function openCompanyProfile() {
+		uni.navigateTo({
+			url: COMPANY_PROFILE_ROUTE
+		})
+	}
+
 	function openAbout(name: string) {
+		// 与“关于我们”页入口保持一致：协议/隐私进入应用内阅读页
+		if (name == '用户协议') {
+			uni.navigateTo({
+				url: '/pages/agreement/viewer?code=terms'
+			})
+			return
+		}
+		if (name == '隐私政策') {
+			uni.navigateTo({
+				url: '/pages/agreement/viewer?code=privacy'
+			})
+			return
+		}
 		uni.showToast({
 			title: name + '将在后续阶段接入',
 			position: 'bottom',
@@ -194,7 +224,26 @@
 		})
 	}
 
+	function openPhoneChange() {
+		uni.navigateTo({
+			url: '/pages/account/phone-change'
+		})
+	}
+
+	function openPassword() {
+		uni.navigateTo({
+			url: '/pages/account/password'
+		})
+	}
+
+	function openAccountDeletion() {
+		uni.navigateTo({
+			url: '/pages/account/deletion-notice'
+		})
+	}
+
 	function logout() {
+		disconnectChatSocket()
 		logoutFromApi().then((result) => {
 			uni.showToast({
 				title: result.ok ? '已退出登录' : '已退出登录，服务端会话清理稍后重试',

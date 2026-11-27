@@ -1,0 +1,95 @@
+import {
+  LocationQuickKeywordItem,
+  LocationQuickKeywordListResult,
+  LocationSearchItem,
+  LocationSearchListResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function listItems(data: any, key: string): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  return data[key]
+}
+
+function mapQuickKeyword(data: any): LocationQuickKeywordItem {
+  return {
+    id: stringValue(data, 'keyword_id'),
+    code: stringValue(data, 'code'),
+    label: stringValue(data, 'label'),
+    queryKeyword: stringValue(data, 'query_keyword'),
+    icon: stringValue(data, 'icon'),
+    sortOrder: numberValue(data, 'sort_order')
+  }
+}
+
+function mapLocation(data: any): LocationSearchItem {
+  return {
+    id: stringValue(data, 'provider_poi_id'),
+    name: stringValue(data, 'name'),
+    address: stringValue(data, 'address'),
+    latitude: numberValue(data, 'latitude'),
+    longitude: numberValue(data, 'longitude'),
+    distance: stringValue(data, 'distance_text'),
+    category: stringValue(data, 'category_name'),
+    selectionToken: stringValue(data, 'selection_token'),
+    selectionExpiresAt: stringValue(data, 'selection_expires_at')
+  }
+}
+
+export function getLocationQuickKeywords(): Promise<LocationQuickKeywordListResult> {
+  return requestGet('/location-search/quick-keywords/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'LOCATION_KEYWORDS_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body), 'items')
+    const items: LocationQuickKeywordItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapQuickKeyword(source[i]))
+      }
+    }
+    return { ok: true, code: 'LOCATION_KEYWORDS_LOADED', message: '快捷关键词已加载', items: items }
+  })
+}
+
+export function searchNearbyLocations(
+  keyword: string,
+  quickKeywordCode: string,
+  latitude: number,
+  longitude: number,
+  radiusM: number = 2000
+): Promise<LocationSearchListResult> {
+  let path = '/location-search/?coordinate_system=GCJ02&latitude=' + latitude.toString() + '&longitude=' + longitude.toString() + '&radius_m=' + radiusM.toString() + '&limit=20'
+  if (keyword.length > 0) {
+    path += '&keyword=' + encodeURIComponent(keyword)
+  } else if (quickKeywordCode.length > 0) {
+    path += '&quick_keyword_code=' + encodeURIComponent(quickKeywordCode)
+  }
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'LOCATION_SEARCH_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body), 'items')
+    const items: LocationSearchItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapLocation(source[i]))
+      }
+    }
+    return { ok: true, code: 'LOCATION_SEARCH_LOADED', message: '地点已加载', items: items }
+  })
+}

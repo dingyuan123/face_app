@@ -1,0 +1,475 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">工单详情</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="info-card">
+					<view class="info-head">
+						<text class="info-subject">{{ ticket.subject.length > 0 ? ticket.subject : '工单' }}</text>
+						<view class="status-pill" :class="statusTone(ticket.status)">
+							<text class="status-text">{{ statusLabel(ticket.status) }}</text>
+						</view>
+					</view>
+					<text class="info-desc">{{ ticket.description }}</text>
+					<view class="info-meta">
+						<text class="info-meta-text">{{ categoryLabel(ticket.category) }}</text>
+						<text class="info-meta-text">{{ timeLabel(ticket.createdAt) }}</text>
+					</view>
+					<view v-if="ticket.resolution.length > 0" class="resolution-box">
+						<text class="resolution-title">处理结论</text>
+						<text class="resolution-text">{{ ticket.resolution }}</text>
+					</view>
+				</view>
+
+				<view v-if="messages.length == 0" class="empty-messages">
+					<text class="empty-messages-text">暂无沟通记录，发送消息与客服沟通</text>
+				</view>
+
+				<view v-else class="message-list">
+					<view v-for="item in messages" :key="item.messageId" class="message-row" :class="item.isSelf ? 'message-row-self' : 'message-row-other'">
+						<view class="message-bubble" :class="item.isSelf ? 'bubble-self' : 'bubble-other'">
+							<text class="message-text" :class="item.isSelf ? 'message-text-self' : 'message-text-other'">{{ item.content }}</text>
+						</view>
+						<text class="message-time">{{ timeLabel(item.createdAt) }}</text>
+					</view>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="composer">
+			<text v-if="!canSend" class="composer-tip">{{ statusLabel(ticket.status) }}的工单不再接收新消息</text>
+			<view v-else class="composer-row">
+				<input
+					class="composer-input"
+					:value="draft"
+					maxlength="500"
+					placeholder="输入要咨询的问题..."
+					placeholder-class="composer-placeholder"
+					@input="onDraftInput"
+					@confirm="sendMessage"
+				/>
+				<view class="composer-button" @click="sendMessage">
+					<text class="composer-button-text">发送</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { getSupportTicketDetailData, getSupportTicketMessagesData, sendSupportTicketMessageData } from '../../services/service-container.uts'
+	import type { SupportMessageItem, SupportMessageListResult, SupportMessageSendResult, SupportTicketItem, SupportTicketResult } from '../../types/models.uts'
+
+	function emptyTicket(): SupportTicketItem {
+		return {
+			ticketNo: '',
+			category: '',
+			subject: '',
+			description: '',
+			status: '',
+			priority: '',
+			relatedOrderNo: '',
+			resolution: '',
+			createdAt: '',
+			updatedAt: '',
+			version: 0
+		}
+	}
+
+	const ticket = ref<SupportTicketItem>(emptyTicket())
+	const messages = ref<SupportMessageItem[]>([])
+	const draft = ref('')
+	const sending = ref(false)
+	let clientSeq = 0
+
+	const canSend = computed(() : boolean => {
+		const status = ticket.value.status
+		return status.length == 0 || (status != 'CLOSED' && status != 'RESOLVED')
+	})
+
+	onLoad((options) => {
+		if (options == null) {
+			return
+		}
+		const value = options['ticketNo'] as string
+		if (value == null || value.length == 0) {
+			uni.showToast({
+				title: '缺少工单号',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		ticket.value.ticketNo = decodeURIComponent(value)
+		loadTicket()
+		loadMessages()
+	})
+
+	function loadTicket() {
+		getSupportTicketDetailData(ticket.value.ticketNo).then((result: SupportTicketResult) => {
+			if (result.ok && result.ticket != null) {
+				ticket.value = result.ticket
+			}
+		})
+	}
+
+	function loadMessages() {
+		getSupportTicketMessagesData(ticket.value.ticketNo).then((result: SupportMessageListResult) => {
+			if (!result.ok) {
+				return
+			}
+			const items: SupportMessageItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				items.push(result.items[i])
+			}
+			messages.value = items
+		})
+	}
+
+	function onDraftInput(event: InputEvent) {
+		draft.value = event.detail.value
+	}
+
+	function sendMessage() {
+		const content = draft.value.trim()
+		if (content.length == 0 || sending.value) {
+			return
+		}
+		if (!canSend.value) {
+			uni.showToast({
+				title: '该工单已结束，无法继续发送',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		sending.value = true
+		clientSeq = clientSeq + 1
+		const clientMessageId = 'faceto-support-' + Date.now().toString() + '-' + clientSeq.toString()
+		sendSupportTicketMessageData(ticket.value.ticketNo, content, clientMessageId).then((result: SupportMessageSendResult) => {
+			sending.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			if (result.item != null) {
+				const next: SupportMessageItem[] = []
+				for (let i = 0; i < messages.value.length; i++) {
+					next.push(messages.value[i])
+				}
+				next.push(result.item)
+				messages.value = next
+			}
+			draft.value = ''
+		})
+	}
+
+	function statusLabel(status: string): string {
+		if (status == 'OPEN' || status == 'PENDING') {
+			return '处理中'
+		}
+		if (status == 'RESOLVED') {
+			return '已解决'
+		}
+		if (status == 'CLOSED') {
+			return '已关闭'
+		}
+		return '待处理'
+	}
+
+	function statusTone(status: string): string {
+		if (status == 'RESOLVED') {
+			return 'status-success'
+		}
+		if (status == 'CLOSED') {
+			return 'status-neutral'
+		}
+		return 'status-pending'
+	}
+
+	function categoryLabel(category: string): string {
+		if (category == 'ORDER') {
+			return '订单问题'
+		}
+		if (category == 'REFUND') {
+			return '退款问题'
+		}
+		if (category == 'ACCOUNT') {
+			return '账号问题'
+		}
+		if (category == 'CONTENT') {
+			return '内容问题'
+		}
+		if (category == 'FEEDBACK') {
+			return '意见反馈'
+		}
+		return '其他问题'
+	}
+
+	function timeLabel(value: string): string {
+		return value.length > 16 ? value.substring(0, 16) : value
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/help/help'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 40rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.info-card {
+		margin: 20rpx 32rpx 0;
+		padding: 26rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 22rpx;
+	}
+
+	.info-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.info-subject {
+		flex: 1;
+		margin-right: 16rpx;
+		font-size: 29rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.status-pill {
+		padding: 8rpx 18rpx;
+		border-radius: 18rpx;
+	}
+
+	.status-pending {
+		background-color: #FFF0E4;
+	}
+
+	.status-success {
+		background-color: #E4F5EA;
+	}
+
+	.status-neutral {
+		background-color: #F0ECE8;
+	}
+
+	.status-text {
+		font-size: 20rpx;
+		color: #8D817B;
+	}
+
+	.info-desc {
+		margin-top: 14rpx;
+		font-size: 25rpx;
+		color: #5B5661;
+		line-height: 38rpx;
+	}
+
+	.info-meta {
+		margin-top: 14rpx;
+		flex-direction: row;
+		justify-content: space-between;
+	}
+
+	.info-meta-text {
+		font-size: 21rpx;
+		color: #B7A9A1;
+	}
+
+	.resolution-box {
+		margin-top: 18rpx;
+		padding: 18rpx;
+		background-color: #F4FBF7;
+		border-radius: 16rpx;
+	}
+
+	.resolution-title {
+		font-size: 23rpx;
+		font-weight: 700;
+		color: #2E8B57;
+	}
+
+	.resolution-text {
+		margin-top: 6rpx;
+		font-size: 23rpx;
+		color: #5B5661;
+	}
+
+	.empty-messages {
+		margin: 24rpx 32rpx 0;
+		padding: 50rpx 30rpx;
+		align-items: center;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 20rpx;
+	}
+
+	.empty-messages-text {
+		font-size: 24rpx;
+		color: #B7A9A1;
+	}
+
+	.message-list {
+		margin: 24rpx 32rpx 0;
+	}
+
+	.message-row {
+		margin-bottom: 20rpx;
+		flex-direction: column;
+	}
+
+	.message-row-self {
+		align-items: flex-end;
+	}
+
+	.message-row-other {
+		align-items: flex-start;
+	}
+
+	.message-bubble {
+		max-width: 560rpx;
+		padding: 18rpx 24rpx;
+		border-radius: 20rpx;
+	}
+
+	.bubble-self {
+		background-color: #FD5A6B;
+	}
+
+	.bubble-other {
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+	}
+
+	.message-text {
+		font-size: 26rpx;
+		line-height: 38rpx;
+	}
+
+	.message-text-self {
+		color: #FFFFFF;
+	}
+
+	.message-text-other {
+		color: #253047;
+	}
+
+	.message-time {
+		margin-top: 6rpx;
+		font-size: 20rpx;
+		color: #B7A9A1;
+	}
+
+	.bottom-space {
+		height: 40rpx;
+	}
+
+	.composer {
+		padding: 16rpx 32rpx;
+		padding-bottom: calc(16rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 1rpx solid #F5EDE9;
+	}
+
+	.composer-tip {
+		font-size: 23rpx;
+		color: #B7A9A1;
+		text-align: center;
+		align-self: center;
+	}
+
+	.composer-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.composer-input {
+		flex: 1;
+		height: 84rpx;
+		padding: 0 24rpx;
+		background-color: #FFF7F3;
+		border-radius: 42rpx;
+		font-size: 27rpx;
+	}
+
+	.composer-placeholder {
+		font-size: 25rpx;
+		color: #BEB2AC;
+	}
+
+	.composer-button {
+		margin-left: 16rpx;
+		padding: 22rpx 38rpx;
+		background-color: #FD5A6B;
+		border-radius: 40rpx;
+	}
+
+	.composer-button-text {
+		font-size: 27rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+</style>

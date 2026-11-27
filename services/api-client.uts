@@ -1,5 +1,5 @@
 import { API_BASE_URL, API_CONFIG } from './api-config.uts'
-import { logout as clearLocalSession } from '../state/session-state.uts'
+import { getAccessToken, getRefreshToken, logout as clearLocalSession, updateTokens } from '../state/session-state.uts'
 
 // 所有 HTTP 请求统一返回状态码和解析后的响应体，业务模块再转换为业务结果。
 export type HttpResult = {
@@ -125,6 +125,61 @@ export function businessMessage(result: HttpResult): string {
   return '服务暂时不可用，请稍后重试'
 }
 
+// ============ 401 静默刷新 Token ============
+
+let refreshingToken = false
+const refreshWaiters: ((success: boolean) => void)[] = []
+
+function notifyRefreshWaiters(success: boolean) {
+  const snapshot: ((success: boolean) => void)[] = []
+  for (let i = 0; i < refreshWaiters.length; i++) {
+    snapshot.push(refreshWaiters[i])
+  }
+  refreshWaiters.splice(0, refreshWaiters.length)
+  for (let i = 0; i < snapshot.length; i++) {
+    snapshot[i](success)
+  }
+}
+
+function applyTokenPair(data: any): boolean {
+  const accessToken = stringValue(data, 'access_token')
+  if (accessToken.length == 0) {
+    return false
+  }
+  updateTokens(
+    accessToken,
+    stringValue(data, 'refresh_token'),
+    stringValue(data, 'token_type'),
+    numberValue(data, 'expires_in'),
+    numberValue(data, 'refresh_expires_in')
+  )
+  return true
+}
+
+// 单飞刷新：并发 401 只请求一次 /auth/refresh/，其余请求等待同一结果
+function refreshAccessToken(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const refreshToken = getRefreshToken()
+    if (refreshToken.length == 0) {
+      resolve(false)
+      return
+    }
+    if (refreshingToken) {
+      refreshWaiters.push(resolve)
+      return
+    }
+    refreshingToken = true
+    request('POST', '/auth/refresh/', {
+      refresh_token: refreshToken
+    }, 'faceto-refresh-' + Date.now().toString(), '', false, false).then((result: HttpResult) => {
+      const refreshed = result.statusCode >= 200 && result.statusCode < 300 && businessCode(result.body) == 0 && applyTokenPair(payload(result.body))
+      refreshingToken = false
+      notifyRefreshWaiters(refreshed)
+      resolve(refreshed)
+    })
+  })
+}
+
 // 401 统一处理为登录失效并返回登录页；登录、退出等认证接口可关闭自动跳转。
 function handleUnauthorized() {
   clearLocalSession()
@@ -144,16 +199,41 @@ function request(
   data: any,
   idempotencyKey: string,
   token: string,
-  redirectOnUnauthorized: boolean = true
+  redirectOnUnauthorized: boolean = true,
+  allowRefresh: boolean = true,
+  visitorId: string = ''
 ): Promise<HttpResult> {
   return new Promise<HttpResult>((resolve) => {
+    const requestHeaders: any = headers(idempotencyKey, token)
+    if (visitorId.length > 0) {
+      requestHeaders['X-Visitor-ID'] = visitorId
+    }
     uni.request({
       url: API_BASE_URL + path,
       method: method,
       data: data,
-      header: headers(idempotencyKey, token),
+      header: requestHeaders,
       timeout: API_CONFIG.timeout,
       success: (response) => {
+        if (response.statusCode == 401 && allowRefresh && getRefreshToken().length > 0) {
+          // 401 先用 refresh_token 静默换新令牌并重试一次；只有刷新失败才要求重新登录
+          refreshAccessToken().then((refreshed: boolean) => {
+            if (refreshed) {
+              request(method, path, data, idempotencyKey, getAccessToken(), redirectOnUnauthorized, false).then((retried: HttpResult) => {
+                resolve(retried)
+              })
+              return
+            }
+            if (redirectOnUnauthorized) {
+              handleUnauthorized()
+            }
+            resolve({
+              statusCode: response.statusCode,
+              body: response.data
+            })
+          })
+          return
+        }
         if (response.statusCode == 401 && redirectOnUnauthorized) {
           handleUnauthorized()
         }
@@ -172,8 +252,8 @@ function request(
   })
 }
 
-export function requestGet(path: string, token: string, redirectOnUnauthorized: boolean = true): Promise<HttpResult> {
-  return request('GET', path, null, '', token, redirectOnUnauthorized)
+export function requestGet(path: string, token: string, redirectOnUnauthorized: boolean = true, visitorId: string = ''): Promise<HttpResult> {
+  return request('GET', path, null, '', token, redirectOnUnauthorized, true, visitorId)
 }
 
 export function requestPost(path: string, data: any, idempotencyKey: string, token: string, redirectOnUnauthorized: boolean = true): Promise<HttpResult> {
@@ -184,8 +264,12 @@ export function requestPatch(path: string, data: any, idempotencyKey: string, to
   return request('PATCH', path, data, idempotencyKey, token, redirectOnUnauthorized)
 }
 
-export function requestDelete(path: string, token: string, redirectOnUnauthorized: boolean = true): Promise<HttpResult> {
-  return request('DELETE', path, null, '', token, redirectOnUnauthorized)
+export function requestPut(path: string, data: any, idempotencyKey: string, token: string, redirectOnUnauthorized: boolean = true): Promise<HttpResult> {
+  return request('PUT', path, data, idempotencyKey, token, redirectOnUnauthorized)
+}
+
+export function requestDelete(path: string, token: string, redirectOnUnauthorized: boolean = true, data: any = null): Promise<HttpResult> {
+  return request('DELETE', path, data, '', token, redirectOnUnauthorized)
 }
 
 export function requestUpload(
@@ -195,7 +279,8 @@ export function requestUpload(
   formData: any,
   idempotencyKey: string,
   token: string,
-  redirectOnUnauthorized: boolean = true
+  redirectOnUnauthorized: boolean = true,
+  allowRefresh: boolean = true
 ): Promise<HttpResult> {
   return new Promise<HttpResult>((resolve) => {
     const header: any = {}
@@ -213,6 +298,24 @@ export function requestUpload(
       header: header,
       timeout: API_CONFIG.uploadTimeout,
       success: (response) => {
+        if (response.statusCode == 401 && allowRefresh && getRefreshToken().length > 0) {
+          refreshAccessToken().then((refreshed: boolean) => {
+            if (refreshed) {
+              requestUpload(path, filePath, name, formData, idempotencyKey, getAccessToken(), redirectOnUnauthorized, false).then((retried: HttpResult) => {
+                resolve(retried)
+              })
+              return
+            }
+            if (redirectOnUnauthorized) {
+              handleUnauthorized()
+            }
+            resolve({
+              statusCode: response.statusCode,
+              body: parseBody(response.data)
+            })
+          })
+          return
+        }
         if (response.statusCode == 401 && redirectOnUnauthorized) {
           handleUnauthorized()
         }
@@ -227,6 +330,36 @@ export function requestUpload(
           body: null
         })
       }
+    })
+  })
+}
+
+// 公开浏览接口的登录态处理：登录态仅作为增强，失效时按游客身份重试一次。
+// 这些接口 401 时不跳登录页，避免打断用户当前浏览（游客本就可以浏览公开内容）。
+export function requestGetOptionalAuth(path: string, token: string, visitorId: string = ''): Promise<HttpResult> {
+  return new Promise<HttpResult>((resolve) => {
+    requestGet(path, token, false, visitorId).then((first: HttpResult) => {
+      if (first.statusCode == 401 && token.length > 0) {
+        requestGet(path, '', false, visitorId).then((second: HttpResult) => {
+          resolve(second)
+        })
+        return
+      }
+      resolve(first)
+    })
+  })
+}
+
+export function requestPostOptionalAuth(path: string, data: any, idempotencyKey: string, token: string): Promise<HttpResult> {
+  return new Promise<HttpResult>((resolve) => {
+    requestPost(path, data, idempotencyKey, token, false).then((first: HttpResult) => {
+      if (first.statusCode == 401 && token.length > 0) {
+        requestPost(path, data, idempotencyKey, '', false).then((second: HttpResult) => {
+          resolve(second)
+        })
+        return
+      }
+      resolve(first)
     })
   })
 }

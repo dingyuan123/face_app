@@ -4,7 +4,7 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">订单详情</text>
 					<view class="nav-placeholder"></view>
@@ -12,7 +12,7 @@
 
 				<view class="status-card">
 					<view class="status-icon" :class="statusIconClass(detail.order.status)">
-						<text class="status-icon-text">{{ statusIcon(detail.order.status) }}</text>
+						<image class="ui-icon status-icon-image" :src="statusIconSrc(detail.order.status)" mode="aspectFit" style="width: 34rpx; height: 34rpx;"></image>
 					</view>
 					<view class="status-copy">
 						<text class="status-title">{{ detail.order.status }}</text>
@@ -29,7 +29,7 @@
 							<view class="user-name-row">
 								<text class="user-name">{{ detail.order.customerName }}</text>
 								<view v-if="detail.order.customerVerified" class="verified-pill">
-									<text class="verified-text">✓ 已认证</text>
+									<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">已认证</text></view>
 								</view>
 							</view>
 							<text class="user-meta">已完成实名核验</text>
@@ -57,17 +57,20 @@
 				<view class="section-card">
 					<text class="section-title">预约信息</text>
 					<view class="info-row">
-						<text class="info-icon">◷</text>
+						<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 						<view class="info-copy">
 							<text class="info-title">{{ detail.order.appointmentDate }}</text>
 							<text class="info-desc">{{ detail.order.appointmentTime }}</text>
 						</view>
 					</view>
 					<view class="info-row">
-						<text class="info-icon">⌖</text>
+						<image class="ui-icon" src="/static/ui/icon-location.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 						<view class="info-copy">
-							<text class="info-title">{{ detail.order.location }}</text>
-							<text class="info-desc">请在公共经营场所完成本次服务</text>
+							<text class="info-title">{{ detail.order.locationName.length > 0 ? detail.order.locationName : detail.order.location }}</text>
+							<text class="info-desc">{{ detail.order.locationAddress.length > 0 ? detail.order.locationAddress : '请在公共经营场所完成本次服务' }}</text>
+						</view>
+						<view class="location-link" @click="openLocation">
+							<text class="location-link-text">查看位置 〉</text>
 						</view>
 					</view>
 					<view class="note-box">
@@ -80,7 +83,11 @@
 					<text class="section-title">金额明细</text>
 					<view class="amount-row">
 						<text class="amount-label">服务金额</text>
-						<text class="amount-value">{{ detail.order.amount }}</text>
+						<text class="amount-value">{{ detail.order.originalAmount.length > 0 ? detail.order.originalAmount : detail.order.amount }}</text>
+					</view>
+					<view v-if="detail.order.discountAmount.length > 0" class="amount-row">
+						<text class="amount-label">{{ detail.order.couponName.length > 0 ? detail.order.couponName : '优惠抵扣' }}</text>
+						<text class="amount-value discount-value">{{ detail.order.discountAmount }}</text>
 					</view>
 					<view class="amount-row">
 						<text class="amount-label">平台服务费</text>
@@ -127,10 +134,13 @@
 			<view v-if="detail.order.status == '待履约'" class="action-button action-outline" @click="changeSchedule">
 				<text class="action-outline-text">改期</text>
 			</view>
-			<view v-if="detail.order.status == '待履约' || detail.order.status == '进行中'" class="action-button action-primary" @click="completeOrder">
-				<text class="action-primary-text">确认完成</text>
+			<view v-if="detail.order.status == '待履约'" class="action-button action-primary" @click="startOrder">
+				<text class="action-primary-text">开始履约</text>
 			</view>
-			<view v-if="detail.order.status == '已完成' || detail.order.status == '已取消'" class="action-button action-outline" @click="contactUser">
+			<view v-if="detail.order.status == '进行中'" class="action-button action-primary" @click="completeOrder">
+				<text class="action-primary-text">完成服务</text>
+			</view>
+			<view v-if="detail.order.status == '待确认' || detail.order.status == '已完成' || detail.order.status == '已取消'" class="action-button action-outline" @click="contactUser">
 				<text class="action-outline-text">联系用户</text>
 			</view>
 		</view>
@@ -139,15 +149,47 @@
 
 <script setup lang="uts">
 	import {
-		acceptProviderOrder,
-		completeProviderOrder,
-		getProviderOrderDetail,
-		rejectProviderOrder
+		getProviderOrderDetailData,
+		performProviderOrderAction,
+		rejectProviderOrderData
 	} from '../../services/service-container.uts'
-	import type { ProviderOrderDetail } from '../../types/models.uts'
+	import type {
+		ProviderOrderActionResult,
+		ProviderOrderDetail,
+		ProviderOrderDetailLoadResult
+	} from '../../types/models.uts'
 
-	const orderId = ref('provider-order-001')
-	const detail = ref<ProviderOrderDetail>(getProviderOrderDetail('provider-order-001'))
+	function emptyProviderOrderDetail(): ProviderOrderDetail {
+		return {
+			order: {
+				id: '',
+				orderNo: '',
+				version: 0,
+				customerName: '',
+				customerAvatar: '',
+				customerVerified: false,
+				serviceTitle: '',
+				duration: '',
+				appointmentDate: '',
+				appointmentTime: '',
+				location: '',
+				amount: '',
+				originalAmount: '',
+				couponName: '',
+				discountAmount: '',
+				status: '',
+				statusCode: '',
+				note: ''
+			},
+			timeline: []
+		}
+	}
+
+	const orderId = ref('')
+	const detail = ref<ProviderOrderDetail>(emptyProviderOrderDetail())
+	const loading = ref(false)
+	const errorText = ref('')
+	const actionBusy = ref(false)
 
 	onLoad((options) => {
 		if (options == null) {
@@ -157,24 +199,38 @@
 		if (value != null && value.length > 0) {
 			orderId.value = decodeURIComponent(value)
 		}
-		detail.value = getProviderOrderDetail(orderId.value)
+		refreshDetail()
 	})
 
 	function refreshDetail() {
-		detail.value = getProviderOrderDetail(orderId.value)
+		if (orderId.value.length == 0) {
+			errorText.value = '缺少订单号'
+			return
+		}
+		loading.value = true
+		errorText.value = ''
+		getProviderOrderDetailData(orderId.value).then((result: ProviderOrderDetailLoadResult) => {
+			loading.value = false
+			if (result.ok && result.detail != null) {
+				detail.value = result.detail
+				return
+			}
+			errorText.value = result.message
+			showResult(false, result.message)
+		})
 	}
 
-	function statusIcon(status: string): string {
+	function statusIconSrc(status: string): string {
 		if (status == '已完成') {
-			return '✓'
+			return '/static/ui/icon-check.png'
 		}
 		if (status == '已取消') {
-			return '×'
+			return '/static/ui/icon-close.png'
 		}
 		if (status == '进行中') {
-			return '●'
+			return '/static/ui/icon-time.png'
 		}
-		return '◷'
+		return '/static/ui/icon-time.png'
 	}
 
 	function statusIconClass(status: string): string {
@@ -192,10 +248,13 @@
 			return '用户已预约，请确认是否接单'
 		}
 		if (status == '待履约') {
-			return '已接单，请按预约时间完成服务'
+			return '已接单，请按预约时间开始履约'
 		}
 		if (status == '进行中') {
-			return '服务进行中，完成后请确认订单'
+			return '服务进行中，完成后请等待用户确认'
+		}
+		if (status == '待确认') {
+			return '服务已完成，等待用户确认'
 		}
 		if (status == '已完成') {
 			return '本次服务已完成'
@@ -217,20 +276,58 @@
 		uni.showToast({
 			title: message,
 			position: 'bottom',
-			icon: ok ? 'success' : 'error'
+			icon: ok ? 'success' : 'none'
+		})
+	}
+
+	function actionConfirmText(action: string): string {
+		if (action == 'accept') {
+			return '确认接单后，请按预约时间完成服务。'
+		}
+		if (action == 'start') {
+			return '确认开始履约吗？开始后订单将进入进行中。'
+		}
+		return '确认已完成本次服务吗？完成后将等待用户确认。'
+	}
+
+	function confirmAction(action: string) {
+		uni.showModal({
+			title: '确认订单操作',
+			content: actionConfirmText(action),
+			confirmText: '确认操作',
+			cancelText: '再想想',
+			success: (result) => {
+				if (result.confirm) {
+					runAction(action)
+				}
+			}
+		})
+	}
+
+	function runAction(action: string) {
+		if (actionBusy.value || detail.value.order.version == 0) {
+			return
+		}
+		actionBusy.value = true
+		performProviderOrderAction(orderId.value, action, detail.value.order.version).then((result: ProviderOrderActionResult) => {
+			actionBusy.value = false
+			showResult(result.ok, result.message)
+			if (result.ok) {
+				refreshDetail()
+			}
 		})
 	}
 
 	function acceptOrder() {
-		const result = acceptProviderOrder(orderId.value)
-		refreshDetail()
-		showResult(result.ok, result.message)
+		confirmAction('accept')
+	}
+
+	function startOrder() {
+		confirmAction('start')
 	}
 
 	function completeOrder() {
-		const result = completeProviderOrder(orderId.value)
-		refreshDetail()
-		showResult(result.ok, result.message)
+		confirmAction('complete')
 	}
 
 	function rejectOrder() {
@@ -241,25 +338,48 @@
 			cancelText: '再想想',
 			success: (result) => {
 				if (result.confirm) {
-					const outcome = rejectProviderOrder(orderId.value)
-					refreshDetail()
-					showResult(outcome.ok, outcome.message)
+					if (actionBusy.value) {
+						return
+					}
+					actionBusy.value = true
+					rejectProviderOrderData(orderId.value, detail.value.order.version, '服务者无法按约提供服务').then((outcome: ProviderOrderActionResult) => {
+						actionBusy.value = false
+						showResult(outcome.ok, outcome.message)
+						if (outcome.ok) {
+							refreshDetail()
+						}
+					})
 				}
 			}
 		})
 	}
 
 	function changeSchedule() {
-		uni.showToast({
-			title: '订单改期将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/provider/schedule'
+		})
+	}
+
+	function openLocation() {
+		if (detail.order.locationLatitude == 0 && detail.order.locationLongitude == 0) {
+			uni.showToast({
+				title: '该订单暂未提供地点坐标',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		uni.openLocation({
+			latitude: detail.order.locationLatitude,
+			longitude: detail.order.locationLongitude,
+			name: detail.order.locationName,
+			address: detail.order.locationAddress
 		})
 	}
 
 	function contactUser() {
 		uni.navigateTo({
-			url: '/pages/chat/detail?threadId=' + encodeURIComponent(orderId.value)
+			url: '/pages/chat/detail?orderNo=' + encodeURIComponent(orderId.value)
 		})
 	}
 
@@ -445,6 +565,18 @@
 		color: #8D817B;
 	}
 
+	.location-link {
+		margin-left: 12rpx;
+		padding: 10rpx 14rpx;
+		border: 1rpx solid #F5DED5;
+		border-radius: 999rpx;
+	}
+
+	.location-link-text {
+		font-size: 22rpx;
+		color: $facetof-color-primary;
+	}
+
 	.contact-button {
 		height: 62rpx;
 		align-items: center;
@@ -525,6 +657,10 @@
 	.amount-label {
 		font-size: 23rpx;
 		color: #8D817B;
+	}
+
+	.discount-value {
+		color: #FD5A6B;
 	}
 
 	.amount-value {

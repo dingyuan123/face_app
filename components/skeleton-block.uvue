@@ -1,0 +1,42 @@
+<template>
+	<view
+		class="skeleton-block"
+		:class="skeletonPulse ? 'skeleton-dim' : ''"
+		:style="'width:' + width + ';height:' + height + ';border-radius:' + radius + ';margin-top:' + marginTop + ';'"
+	></view>
+</template>
+
+<script setup lang="uts">
+	import { skeletonPulse } from '../services/skeleton-pulse.uts'
+
+	const props = defineProps({
+		width: {
+			type: String,
+			default: '100%'
+		},
+		height: {
+			type: String,
+			default: '32rpx'
+		},
+		radius: {
+			type: String,
+			default: '12rpx'
+		},
+		marginTop: {
+			type: String,
+			default: '0rpx'
+		}
+	})
+</script>
+
+<style lang="scss">
+	.skeleton-block {
+		background-color: #F3E7E1;
+		opacity: 1;
+		transition: opacity 0.5s ease;
+	}
+
+	.skeleton-dim {
+		opacity: 0.55;
+	}
+</style>

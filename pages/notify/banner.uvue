@@ -1,0 +1,172 @@
+<template>
+	<view class="banner-root" @click="closeBanner">
+		<view class="banner-card" @click.stop="openConversation">
+			<view class="banner-touch" @touchstart="onTouchStart" @touchend="onTouchEnd">
+				<image class="banner-avatar" :src="avatar.length > 0 ? avatar : '/static/brand/app-logo.png'" mode="aspectFill"></image>
+				<view class="banner-copy">
+					<text class="banner-name">{{ name.length > 0 ? name : '新消息' }}</text>
+					<text class="banner-text">{{ text.length > 0 ? text : '给你发来一条新消息' }}</text>
+				</view>
+				<view class="banner-tag">
+					<text class="banner-tag-text">新消息</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	const conversationId = ref('')
+	const orderNo = ref('')
+	const name = ref('')
+	const avatar = ref('')
+	const text = ref('')
+	let autoCloseTimer = 0
+	let touchStartY = 0
+
+	onLoad((options) => {
+		if (options != null) {
+			const conversationValue = options['conversationId'] as string
+			conversationId.value = conversationValue != null ? decodeURIComponent(conversationValue) : ''
+			const orderValue = options['orderNo'] as string
+			orderNo.value = orderValue != null ? decodeURIComponent(orderValue) : ''
+			const nameValue = options['name'] as string
+			name.value = nameValue != null ? decodeURIComponent(nameValue) : ''
+			const avatarValue = options['avatar'] as string
+			avatar.value = avatarValue != null ? decodeURIComponent(avatarValue) : ''
+			const textValue = options['text'] as string
+			text.value = textValue != null ? decodeURIComponent(textValue) : ''
+		}
+		// 4.5 秒无操作自动收起
+		autoCloseTimer = setTimeout(() => {
+			autoCloseTimer = 0
+			closeBanner()
+		}, 4500)
+	})
+
+	onUnload(() => {
+		if (autoCloseTimer != 0) {
+			clearTimeout(autoCloseTimer)
+			autoCloseTimer = 0
+		}
+	})
+
+	function clearTimer() {
+		if (autoCloseTimer != 0) {
+			clearTimeout(autoCloseTimer)
+			autoCloseTimer = 0
+		}
+	}
+
+	function closeBanner() {
+		clearTimer()
+		uni.closeDialogPage({
+			animationType: 'slide-out-top',
+			animationDuration: 200
+		})
+	}
+
+	function openConversation() {
+		clearTimer()
+		const conversation = conversationId.value
+		const order = orderNo.value
+		uni.closeDialogPage({
+			animationType: 'fade-out',
+			animationDuration: 150,
+			complete: () => {
+				if (conversation.length == 0) {
+					uni.switchTab({
+						url: '/pages/messages/messages'
+					})
+					return
+				}
+				uni.navigateTo({
+					url: '/pages/chat/detail?conversationId=' + encodeURIComponent(conversation) + '&orderNo=' + encodeURIComponent(order)
+				})
+			}
+		})
+	}
+
+	// 上滑关闭：向上滑动超过阈值即收起
+	function onTouchStart(event: any) {
+		const touches = event.changedTouches
+		if (touches != null && touches.length > 0) {
+			touchStartY = touches[0].clientY
+		}
+	}
+
+	function onTouchEnd(event: any) {
+		const touches = event.changedTouches
+		if (touches == null || touches.length == 0) {
+			return
+		}
+		if (touchStartY - touches[0].clientY > 25) {
+			closeBanner()
+		}
+	}
+</script>
+
+<style lang="scss">
+	.banner-root {
+		flex: 1;
+		flex-direction: column;
+		justify-content: flex-start;
+		padding-top: calc(var(--uni-safe-area-inset-top) + 16rpx);
+		padding-left: 24rpx;
+		padding-right: 24rpx;
+	}
+
+	.banner-card {
+		width: 100%;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+		box-shadow: 0 12rpx 32rpx rgba(31, 26, 23, 0.12);
+	}
+
+	.banner-touch {
+		flex-direction: row;
+		align-items: center;
+		padding: 22rpx 24rpx;
+	}
+
+	.banner-avatar {
+		width: 76rpx;
+		height: 76rpx;
+		margin-right: 18rpx;
+		border-radius: 38rpx;
+		background-color: #FFF2EC;
+	}
+
+	.banner-copy {
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.banner-name {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.banner-text {
+		margin-top: 6rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.banner-tag {
+		margin-left: 16rpx;
+		padding: 8rpx 18rpx;
+		background-color: #FD5A6B;
+		border-radius: 20rpx;
+	}
+
+	.banner-tag-text {
+		font-size: 20rpx;
+		font-weight: 600;
+		color: #FFFFFF;
+	}
+</style>

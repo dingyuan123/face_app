@@ -1,0 +1,121 @@
+// 实名认证真实接口：查询状态与提交姓名/身份证号/正反面照片（人工审核）。
+import { IdentityVerificationData, IdentityVerificationResult } from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  requestUpload,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+function mapVerification(data: any): IdentityVerificationData {
+  return {
+    verificationNo: stringValue(data, 'verification_no'),
+    status: stringValue(data, 'status'),
+    realNameStatus: stringValue(data, 'real_name_status'),
+    rejectReason: stringValue(data, 'reject_reason'),
+    submittedAt: stringValue(data, 'submitted_at'),
+    reviewedAt: stringValue(data, 'reviewed_at'),
+    version: numberValue(data, 'version'),
+    frontImageUrl: mediaUrl(data['id_card_front_media']),
+    backImageUrl: mediaUrl(data['id_card_back_media'])
+  }
+}
+
+function failedVerification(message: string, code: string): IdentityVerificationResult {
+  return { ok: false, code: code, message: message, verification: null }
+}
+
+// 查询我的实名认证状态
+export function getIdentityVerification(): Promise<IdentityVerificationResult> {
+  return requestGet('/identity/real-name/me/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedVerification(businessMessage(result), 'IDENTITY_VERIFICATION_FAILED')
+      }
+      return {
+        ok: true,
+        code: 'IDENTITY_VERIFICATION_LOADED',
+        message: '认证状态已加载',
+        verification: mapVerification(payload(result.body))
+      }
+    } catch (error) {
+      return failedVerification('认证状态解析失败', 'IDENTITY_VERIFICATION_PARSE_FAILED')
+    }
+  })
+}
+
+function uploadIdCard(filePath: string, purpose: string): Promise<string> {
+  return requestUpload('/media/uploads/', filePath, 'file', {
+    purpose: purpose
+  }, 'faceto-identity-card-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return ''
+    }
+    return stringValue(payload(result.body), 'media_id')
+  })
+}
+
+// 提交实名认证：先上传正反面照片，再带版本号提交（首次 expected_version=0）
+export function submitIdentityVerification(realName: string, idNumber: string, frontPath: string, backPath: string): Promise<IdentityVerificationResult> {
+  return new Promise<IdentityVerificationResult>((resolve) => {
+    getIdentityVerification().then((current: IdentityVerificationResult) => {
+      const expectedVersion = current.ok && current.verification != null ? current.verification.version : 0
+      uploadIdCard(frontPath, 'IDENTITY_CARD_FRONT').then((frontMediaId: string) => {
+        if (frontMediaId.length == 0) {
+          resolve(failedVerification('身份证人像面上传失败，请重试', 'ID_CARD_UPLOAD_FAILED'))
+          return
+        }
+        uploadIdCard(backPath, 'IDENTITY_CARD_BACK').then((backMediaId: string) => {
+          if (backMediaId.length == 0) {
+            resolve(failedVerification('身份证国徽面上传失败，请重试', 'ID_CARD_UPLOAD_FAILED'))
+            return
+          }
+          requestPost('/identity/real-name/submit/', {
+            real_name: realName.trim(),
+            id_card_number: idNumber.trim(),
+            id_card_front_media_id: frontMediaId,
+            id_card_back_media_id: backMediaId,
+            expected_version: expectedVersion
+          }, 'faceto-identity-submit-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+            try {
+              if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+                resolve(failedVerification(businessMessage(result), 'IDENTITY_SUBMIT_FAILED'))
+                return
+              }
+              resolve({
+                ok: true,
+                code: 'IDENTITY_SUBMITTED',
+                message: '认证资料已提交，等待人工审核',
+                verification: mapVerification(payload(result.body))
+              })
+            } catch (error) {
+              resolve(failedVerification('认证结果解析失败', 'IDENTITY_SUBMIT_PARSE_FAILED'))
+            }
+          })
+        })
+      })
+    })
+  })
+}

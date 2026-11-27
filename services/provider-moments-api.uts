@@ -125,6 +125,16 @@ function mapMoment(data: any): ProviderMomentManageItem {
   }
   const cover = data['cover_media']
   let coverImage = mediaUrl(cover)
+  let videoUrl = ''
+  if (media != null) {
+    for (let i = 0; i < media.length; i++) {
+      const contentType = stringValue(media[i], 'content_type')
+      const url = mediaUrl(media[i])
+      if (videoUrl.length == 0 && contentType.startsWith('video/') && url.length > 0) {
+        videoUrl = url
+      }
+    }
+  }
   if (coverImage.length == 0 && mediaUrls.length > 0) {
     coverImage = mediaUrls[0]
   }
@@ -134,6 +144,10 @@ function mapMoment(data: any): ProviderMomentManageItem {
     id: stringValue(data, 'id'),
     title: momentTitle(content),
     content: content,
+    type: stringValue(data, 'type'),
+    typeText: stringValue(data, 'type_text'),
+    videoUrl: videoUrl,
+    coverMediaId: mediaId(cover),
     coverImage: coverImage,
     mediaUrls: mediaUrls,
     mediaIds: mediaIds,
@@ -154,10 +168,10 @@ function mapMoment(data: any): ProviderMomentManageItem {
   }
 }
 
-// 上传单张动态图片，返回媒体 ID 与可直接显示的地址。
-export function uploadMomentMedia(filePath: string): Promise<MomentMediaUploadResult> {
+// 上传单张动态图片（MOMENT_IMAGE）或动态视频（MOMENT_VIDEO），返回媒体 ID 与可直接显示的地址。
+export function uploadMomentMedia(filePath: string, purpose: string = 'MOMENT_IMAGE'): Promise<MomentMediaUploadResult> {
   return apiUpload('/media/uploads/', filePath, {
-    purpose: 'MOMENT_IMAGE'
+    purpose: purpose
   }, 'faceto-moment-media-' + Date.now().toString()).then((result: HttpResult) => {
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
       return {
@@ -172,7 +186,7 @@ export function uploadMomentMedia(filePath: string): Promise<MomentMediaUploadRe
     return {
       ok: true,
       code: 'MOMENT_MEDIA_UPLOADED',
-      message: '图片已上传',
+      message: purpose == 'MOMENT_VIDEO' ? '视频已上传' : '图片已上传',
       mediaId: stringValue(data, 'media_id'),
       displayUrl: mediaUrl(data)
     }
@@ -184,7 +198,8 @@ function uploadMomentMediaIds(
   paths: string[],
   mediaIds: string[],
   index: number,
-  collected: string[]
+  collected: string[],
+  purpose: string = 'MOMENT_IMAGE'
 ): Promise<MomentMediaIdsResult> {
   if (index >= paths.length) {
     return new Promise<MomentMediaIdsResult>((resolve) => {
@@ -204,9 +219,9 @@ function uploadMomentMediaIds(
       next.push(collected[i])
     }
     next.push(previousId)
-    return uploadMomentMediaIds(paths, mediaIds, index + 1, next)
+    return uploadMomentMediaIds(paths, mediaIds, index + 1, next, purpose)
   }
-  return uploadMomentMedia(path).then((media: MomentMediaUploadResult) => {
+  return uploadMomentMedia(path, purpose).then((media: MomentMediaUploadResult) => {
     if (!media.ok) {
       return { ok: false, message: media.message, mediaIds: [] }
     }
@@ -215,73 +230,102 @@ function uploadMomentMediaIds(
       next.push(collected[i])
     }
     next.push(media.mediaId)
-    return uploadMomentMediaIds(paths, mediaIds, index + 1, next)
+    return uploadMomentMediaIds(paths, mediaIds, index + 1, next, purpose)
   })
 }
 
 // 创建或修改动态；成功后按 publishAfter 决定是否立即发布。
+// 视频动态必须提供独立图片封面：编辑未更换封面时沿用 coverMediaId，否则上传 coverMediaPath
+function resolveCoverMediaId(draft: ProviderMomentDraftInput, isVideo: boolean): Promise<string> {
+  if (!isVideo) {
+    return new Promise<string>((resolve) => {
+      resolve('')
+    })
+  }
+  if (draft.coverMediaId.length > 0) {
+    return new Promise<string>((resolve) => {
+      resolve(draft.coverMediaId)
+    })
+  }
+  return uploadMomentMedia(draft.coverMediaPath, 'MOMENT_IMAGE').then((media: MomentMediaUploadResult) => {
+    return media.ok ? media.mediaId : ''
+  })
+}
+
 export function saveProviderMoment(draft: ProviderMomentDraftInput, publishAfter: boolean): Promise<ProviderMomentResult> {
-  return uploadMomentMediaIds(draft.mediaPaths, draft.mediaIds, 0, []).then((uploaded: MomentMediaIdsResult) => {
-    if (!uploaded.ok) {
+  const isVideo = draft.type == 'VIDEO'
+  const purpose = isVideo ? 'MOMENT_VIDEO' : 'MOMENT_IMAGE'
+  return resolveCoverMediaId(draft, isVideo).then((coverId: string) => {
+    if (isVideo && coverId.length == 0) {
       return {
         ok: false,
-        code: 'MOMENT_MEDIA_UPLOAD_FAILED',
-        message: uploaded.message,
+        code: 'MOMENT_COVER_UPLOAD_FAILED',
+        message: '视频封面上传失败，请重新选择封面',
         moment: null
       }
     }
-    const body: any = {
-      type: 'IMAGE_TEXT',
-      content: draft.content,
-      media_ids: uploaded.mediaIds,
-      cover_media_id: uploaded.mediaIds.length > 0 ? uploaded.mediaIds[0] : null,
-      visibility: draft.visibility.length > 0 ? draft.visibility : 'PUBLIC',
-      allow_recommend: draft.allowRecommend,
-      attached_service_id: draft.attachedServiceId.length > 0 ? draft.attachedServiceId : null,
-      tag_codes: []
-    }
-    if (draft.id.length == 0) {
-      return apiPost('/provider-moments/', body, 'faceto-moment-create-' + Date.now().toString()).then((result: HttpResult) => {
+    return uploadMomentMediaIds(draft.mediaPaths, draft.mediaIds, 0, [], purpose).then((uploaded: MomentMediaIdsResult) => {
+      if (!uploaded.ok) {
+        return {
+          ok: false,
+          code: 'MOMENT_MEDIA_UPLOAD_FAILED',
+          message: uploaded.message,
+          moment: null
+        }
+      }
+      const body: any = {
+        type: isVideo ? 'VIDEO' : 'IMAGE_TEXT',
+        content: draft.content,
+        media_ids: uploaded.mediaIds,
+        cover_media_id: isVideo ? coverId : (uploaded.mediaIds.length > 0 ? uploaded.mediaIds[0] : null),
+        visibility: draft.visibility.length > 0 ? draft.visibility : 'PUBLIC',
+        allow_recommend: draft.allowRecommend,
+        attached_service_id: draft.attachedServiceId.length > 0 ? draft.attachedServiceId : null,
+        tag_codes: []
+      }
+      if (draft.id.length == 0) {
+        return apiPost('/provider-moments/', body, 'faceto-moment-create-' + Date.now().toString()).then((result: HttpResult) => {
+          if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+            return {
+              ok: false,
+              code: 'MOMENT_CREATE_FAILED',
+              message: businessMessage(result),
+              moment: null
+            }
+          }
+          const created = mapMoment(payload(result.body))
+          if (!publishAfter) {
+            return {
+              ok: true,
+              code: 'MOMENT_CREATED',
+              message: '动态已保存为草稿',
+              moment: created
+            }
+          }
+          return publishProviderMoment(created.id, created.version)
+        })
+      }
+      body['expected_version'] = draft.expectedVersion
+      return apiPatch('/provider-moments/' + encodeURIComponent(draft.id) + '/', body, 'faceto-moment-update-' + Date.now().toString()).then((result: HttpResult) => {
         if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
           return {
             ok: false,
-            code: 'MOMENT_CREATE_FAILED',
+            code: 'MOMENT_UPDATE_FAILED',
             message: businessMessage(result),
             moment: null
           }
         }
-        const created = mapMoment(payload(result.body))
+        const updated = mapMoment(payload(result.body))
         if (!publishAfter) {
           return {
             ok: true,
-            code: 'MOMENT_CREATED',
-            message: '动态已保存为草稿',
-            moment: created
+            code: 'MOMENT_UPDATED',
+            message: '动态已保存',
+            moment: updated
           }
         }
-        return publishProviderMoment(created.id, created.version)
+        return publishProviderMoment(updated.id, updated.version)
       })
-    }
-    body['expected_version'] = draft.expectedVersion
-    return apiPatch('/provider-moments/' + encodeURIComponent(draft.id) + '/', body, 'faceto-moment-update-' + Date.now().toString()).then((result: HttpResult) => {
-      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
-        return {
-          ok: false,
-          code: 'MOMENT_UPDATE_FAILED',
-          message: businessMessage(result),
-          moment: null
-        }
-      }
-      const updated = mapMoment(payload(result.body))
-      if (!publishAfter) {
-        return {
-          ok: true,
-          code: 'MOMENT_UPDATED',
-          message: '动态已保存',
-          moment: updated
-        }
-      }
-      return publishProviderMoment(updated.id, updated.version)
     })
   })
 }

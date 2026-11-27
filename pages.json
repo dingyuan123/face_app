@@ -259,6 +259,56 @@
 				"navigationStyle": "custom"
 			}
 		},
+
+		{
+			"path": "pages/agreement/entry",
+			"style": {
+				"navigationBarTitleText": "用户协议与隐私政策",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/agreement/viewer",
+			"style": {
+				"navigationBarTitleText": "协议内容",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/login/bind-phone",
+			"style": {
+				"navigationBarTitleText": "绑定手机号",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/location/pick",
+			"style": {
+				"navigationBarTitleText": "选择地点",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/wallet/withdrawal",
+			"style": {
+				"navigationBarTitleText": "申请提现",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/payment-methods/list",
+			"style": {
+				"navigationBarTitleText": "收款方式",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/payment-methods/bind",
+			"style": {
+				"navigationBarTitleText": "绑定收款方式",
+				"navigationStyle": "custom"
+			}
+		},
 		{
 			"path": "pages/moment/publish",
 			"style": {
@@ -291,6 +341,118 @@
 			"path": "pages/order/detail",
 			"style": {
 				"navigationBarTitleText": "订单详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/deletion-notice",
+			"style": {
+				"navigationBarTitleText": "账号注销",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/deletion-check",
+			"style": {
+				"navigationBarTitleText": "账号注销",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/deletion-verify",
+			"style": {
+				"navigationBarTitleText": "账号注销",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/deletion-done",
+			"style": {
+				"navigationBarTitleText": "注销完成",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/password",
+			"style": {
+				"navigationBarTitleText": "登录密码",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/account/phone-change",
+			"style": {
+				"navigationBarTitleText": "更换手机号",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/login/password-login",
+			"style": {
+				"navigationBarTitleText": "账号密码登录",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/login/password-forgot",
+			"style": {
+				"navigationBarTitleText": "找回密码",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/about/company",
+			"style": {
+				"navigationBarTitleText": "公司简介",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/support/tickets",
+			"style": {
+				"navigationBarTitleText": "我的工单",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/support/ticket-create",
+			"style": {
+				"navigationBarTitleText": "提交工单",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/support/ticket-detail",
+			"style": {
+				"navigationBarTitleText": "工单详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/referral/rewards",
+			"style": {
+				"navigationBarTitleText": "分享赚钱",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/share/poster",
+			"style": {
+				"navigationBarTitleText": "我的破冰邀请",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/notify/banner",
+			"style": {
+				"navigationBarTitleText": "新消息",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/order/pay",
+			"style": {
+				"navigationBarTitleText": "订单支付",
 				"navigationStyle": "custom"
 			}
 		},

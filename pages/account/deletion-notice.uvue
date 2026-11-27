@@ -1,0 +1,302 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">账号注销</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<text class="step-label">01 / 注销须知</text>
+				<view class="title-row">
+					<view class="title-icon">
+						<image class="title-icon-image" src="/static/ui/icon-warning.png" mode="aspectFit"></image>
+					</view>
+					<text class="page-title">注销账号前\n请先了解这些影响</text>
+				</view>
+				<text class="page-desc">注销不是退出登录。完成后，当前账号将无法恢复，请谨慎操作。</text>
+
+				<view class="notice-card">
+					<text class="notice-title">注销后将发生什么</text>
+					<view class="notice-item">
+						<text class="notice-item-title">账号无法恢复</text>
+						<text class="notice-item-desc">手机号、微信等登录方式将解除绑定。</text>
+					</view>
+					<view class="notice-divider"></view>
+					<view class="notice-item">
+						<text class="notice-item-title">个人内容与关系将清除</text>
+						<text class="notice-item-desc">个人资料、动态、收藏与关注等将被清除。</text>
+					</view>
+					<view class="notice-divider"></view>
+					<view class="notice-item">
+						<text class="notice-item-title">权益不再保留</text>
+						<text class="notice-item-desc">会员、优惠券等未使用权益将失效。</text>
+					</view>
+				</view>
+
+				<text class="footnote">依法需要保留的交易与安全记录，将按隐私政策处理。</text>
+
+				<view class="agreement" @click="agreed = !agreed">
+					<view class="checkbox">
+						<image v-if="agreed" class="checkbox-icon" src="/static/ui/icon-check.png" mode="aspectFit"></image>
+					</view>
+					<text class="agreement-text">我已阅读并同意</text>
+					<text class="agreement-link" @click.stop="openNotice">《账号注销须知》</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="primary-button" :class="agreed ? '' : 'primary-button-disabled'" @click="goCheck">
+				<text class="primary-text">检查注销条件</text>
+			</view>
+			<view class="secondary-button" @click="goBack">
+				<text class="secondary-text">暂不注销</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	const agreed = ref(false)
+
+	function goCheck() {
+		if (!agreed.value) {
+			uni.showToast({
+				title: '请先阅读并同意《账号注销须知》',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		uni.navigateTo({
+			url: '/pages/account/deletion-check'
+		})
+	}
+
+	function openNotice() {
+		uni.navigateTo({
+			url: '/pages/agreement/viewer?code=terms'
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/settings/settings'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 30rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFFFFF;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.step-label {
+		margin: 30rpx 32rpx 0;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #B0846F;
+	}
+
+	.title-row {
+		margin: 22rpx 32rpx 0;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.title-icon {
+		width: 96rpx;
+		height: 96rpx;
+		margin-right: 22rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFE8E2;
+		border-radius: 24rpx;
+	}
+
+	.title-icon-image {
+		width: 52rpx;
+		height: 52rpx;
+	}
+
+	.page-title {
+		font-size: 46rpx;
+		font-weight: 800;
+		color: #1F1A17;
+		line-height: 62rpx;
+	}
+
+	.page-desc {
+		margin: 24rpx 32rpx 0;
+		font-size: 28rpx;
+		color: #5B5661;
+		line-height: 44rpx;
+	}
+
+	.notice-card {
+		margin: 30rpx 32rpx 0;
+		padding: 30rpx;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.notice-title {
+		font-size: 32rpx;
+		font-weight: 700;
+		color: #1F1A17;
+	}
+
+	.notice-item {
+		margin-top: 28rpx;
+		flex-direction: column;
+	}
+
+	.notice-item-title {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.notice-item-desc {
+		margin-top: 10rpx;
+		font-size: 25rpx;
+		color: #8D817B;
+		line-height: 38rpx;
+	}
+
+	.notice-divider {
+		margin-top: 28rpx;
+		height: 1rpx;
+		background-color: #F0E2DA;
+	}
+
+	.footnote {
+		margin: 26rpx 32rpx 0;
+		font-size: 24rpx;
+		color: #8D817B;
+		line-height: 38rpx;
+	}
+
+	.agreement {
+		margin: 26rpx 32rpx 0;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.checkbox {
+		width: 40rpx;
+		height: 40rpx;
+		margin-right: 14rpx;
+		align-items: center;
+		justify-content: center;
+		border: 1rpx solid #C9A99E;
+		border-radius: 12rpx;
+		background-color: #FFFFFF;
+	}
+
+	.checkbox-icon {
+		width: 32rpx;
+		height: 32rpx;
+	}
+
+	.agreement-text {
+		font-size: 26rpx;
+		color: #5B5661;
+	}
+
+	.agreement-link {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #E2596B;
+	}
+
+	.bottom-space {
+		height: 30rpx;
+	}
+
+	.action-bar {
+		padding: 16rpx 32rpx;
+		padding-bottom: calc(16rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFF7F3;
+	}
+
+	.primary-button {
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.primary-button-disabled {
+		opacity: 0.5;
+	}
+
+	.primary-text {
+		font-size: 34rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.secondary-button {
+		margin-top: 10rpx;
+		height: 84rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.secondary-text {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+</style>

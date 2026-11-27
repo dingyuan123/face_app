@@ -1,0 +1,6 @@
+// 骨架屏呼吸动画共享状态：模块级单一定时器，全站骨架块共享，无需逐组件清理
+export const skeletonPulse = ref(false)
+
+setInterval(() => {
+  skeletonPulse.value = !skeletonPulse.value
+}, 650)

@@ -3,11 +3,11 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">我的钱包</text>
 				<view class="nav-button" @click="openService">
-					<image class="support-icon-image" src="/static/wallet/icon-support.png" mode="aspectFit"></image>
+					<image class="support-icon-image" src="/static/icon-support.png" mode="aspectFit"></image>
 				</view>
 			</view>
 
@@ -31,26 +31,26 @@
 				<text class="frozen-desc">{{ wallet.frozenDescription }}</text>
 			</view>
 
-			<view class="wallet-actions">
-				<view class="action-button outline" @click="withdraw">
-					<text class="action-symbol">↗</text>
-					<text class="action-text">提现</text>
-				</view>
-				<view class="action-button primary action-button-later" @click="recharge">
-					<text class="action-symbol action-symbol-primary">＋</text>
-					<text class="action-text action-text-primary">充值</text>
-				</view>
+			<view class="balance-note">
+				<text class="balance-note-title">余额支付</text>
+				<text class="balance-note-desc">预约下单可直接使用可用余额支付</text>
 			</view>
 
-			<view class="payment-card" @click="openPaymentMethods">
-				<view class="payment-icon">
-					<image class="payment-icon-image" src="/static/wallet/icon-payment.png" mode="aspectFit"></image>
+			<view class="wallet-actions">
+				<view class="wallet-action" @click="openPaymentMethods">
+					<view class="wallet-action-main">
+						<text class="wallet-action-title">收款方式</text>
+						<text class="wallet-action-desc">银行卡 / 支付宝 / 微信</text>
+					</view>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
-				<view class="payment-main">
-					<text class="payment-title">支付方式管理</text>
-					<text class="payment-desc">{{ wallet.paymentName }} · 银行卡尾号 {{ wallet.cardTail }}</text>
+				<view class="wallet-action" @click="openWithdrawal">
+					<view class="wallet-action-main">
+						<text class="wallet-action-title">申请提现</text>
+						<text class="wallet-action-desc">推广收益提现</text>
+					</view>
+					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
 				</view>
-				<text class="arrow">›</text>
 			</view>
 
 			<view class="transaction-head">
@@ -98,37 +98,95 @@
 
 <script setup lang="uts">
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-	import { getWalletSummary, getWalletTransactions } from '../../services/service-container.uts'
-	import type { WalletSummary, WalletTransaction } from '../../types/models.uts'
+	import { getWalletData, getWalletTransactionData } from '../../services/service-container.uts'
+	import type { WalletLoadResult, WalletSummary, WalletTransaction, WalletTransactionListResult } from '../../types/models.uts'
 
 	const tabs = ['全部', '收入', '支出', '充值/提现']
 	const activeTab = ref('全部')
-	const wallet = ref<WalletSummary>(getWalletSummary())
-	const transactions = ref<WalletTransaction[]>(getWalletTransactions('全部'))
+	const wallet = ref<WalletSummary>({
+		availableAmount: '0.00',
+		frozenAmount: '0.00',
+		frozenDescription: '暂无冻结金额',
+		paymentName: '余额支付',
+		cardTail: '',
+		transactions: []
+	})
+	const allTransactions = ref<WalletTransaction[]>([])
+	const transactions = ref<WalletTransaction[]>([])
+	const loading = ref(false)
+	const errorText = ref('')
+
+	onShow(() => {
+		refreshWallet()
+	})
+
+	function refreshWallet() {
+		loading.value = true
+		errorText.value = ''
+		getWalletData().then((walletResult: WalletLoadResult) => {
+			if (walletResult.ok && walletResult.summary != null) {
+				wallet.value = walletResult.summary
+			} else {
+				errorText.value = walletResult.message
+			}
+			getWalletTransactionData().then((transactionResult: WalletTransactionListResult) => {
+				loading.value = false
+				if (transactionResult.ok) {
+					allTransactions.value = transactionResult.items
+					applyFilter()
+				} else {
+					errorText.value = transactionResult.message
+				}
+			})
+		})
+	}
+
+	function transactionMatches(item: WalletTransaction, tab: string): boolean {
+		if (tab == '全部') {
+			return true
+		}
+		if (tab == '收入') {
+			return item.type == '收入' || item.type == '充值'
+		}
+		if (tab == '支出') {
+			return item.type == '支出'
+		}
+		return item.type == '充值' || item.type == '提现'
+	}
+
+	function applyFilter() {
+		const next: WalletTransaction[] = []
+		for (let i = 0; i < allTransactions.value.length; i++) {
+			if (transactionMatches(allTransactions.value[i], activeTab.value)) {
+				next.push(allTransactions.value[i])
+			}
+		}
+		transactions.value = next
+	}
 
 	function changeTab(tab: string) {
 		activeTab.value = tab
-		transactions.value = getWalletTransactions(tab)
+		applyFilter()
 	}
 
 	function transactionIcon(type: string): string {
-		if (type == 'withdraw') {
+		if (type == '提现') {
 			return '↗'
 		}
-		if (type == 'income') {
+		if (type == '收入') {
 			return '↙'
 		}
-		if (type == 'expense') {
+		if (type == '支出') {
 			return '☷'
 		}
 		return '＋'
 	}
 
 	function iconClass(type: string): string {
-		if (type == 'income' || type == 'recharge') {
+		if (type == '收入' || type == '充值') {
 			return 'transaction-icon-income'
 		}
-		if (type == 'expense') {
+		if (type == '支出') {
 			return 'transaction-icon-expense'
 		}
 		return 'transaction-icon-withdraw'
@@ -157,34 +215,20 @@
 	}
 
 	function openService() {
-		uni.showToast({
-			title: '客服能力将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
-	}
-
-	function withdraw() {
-		uni.showToast({
-			title: '提现申请将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
-		})
-	}
-
-	function recharge() {
-		uni.showToast({
-			title: '充值能力将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/help/help'
 		})
 	}
 
 	function openPaymentMethods() {
-		uni.showToast({
-			title: '支付方式管理将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
+		uni.navigateTo({
+			url: '/pages/payment-methods/list'
+		})
+	}
+
+	function openWithdrawal() {
+		uni.navigateTo({
+			url: '/pages/wallet/withdrawal?accountType=REFERRAL_REWARD'
 		})
 	}
 
@@ -228,6 +272,11 @@
 	.nav-icon {
 		font-size: 60rpx;
 		color: #253047;
+	}
+
+	.support-icon-image {
+		width: 44rpx;
+		height: 44rpx;
 	}
 
 	.nav-title {
@@ -325,8 +374,59 @@
 	}
 
 	.wallet-actions {
+		margin: 18rpx 32rpx 0;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 28rpx;
+	}
+
+	.wallet-action {
 		flex-direction: row;
-		margin: 24rpx 32rpx 0;
+		align-items: center;
+		padding: 24rpx 26rpx;
+		border-bottom: 1rpx solid #F5EDE9;
+	}
+
+	.wallet-action-main {
+		flex: 1;
+		margin-left: 8rpx;
+	}
+
+	.wallet-action-title {
+		font-size: 27rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.wallet-action-desc {
+		margin-top: 6rpx;
+		font-size: 23rpx;
+		color: #8D817B;
+	}
+
+	.wallet-action-arrow {
+		font-size: 36rpx;
+		color: #A1958F;
+	}
+
+	.balance-note {
+		margin: 22rpx 32rpx 0;
+		padding: 24rpx 28rpx;
+		background-color: #FFF1F2;
+		border: 1rpx solid #FFD9DC;
+		border-radius: 22rpx;
+	}
+
+	.balance-note-title {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #B42318;
+	}
+
+	.balance-note-desc {
+		margin-top: 8rpx;
+		font-size: 22rpx;
+		color: #8D817B;
 	}
 
 	.action-button {

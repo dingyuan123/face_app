@@ -1,0 +1,158 @@
+// 聊天本地缓存：会话摘要与最近消息（秒开 + 弱网可看），退出登录统一清理。
+// 只缓存展示数据，不含任何登录凭证；图片为临时签名链接，过期由图片组件兜底。
+import { ChatConversation, ChatMessageItem } from '../types/models.uts'
+import { loadCacheJson, saveCacheJson, clearCacheJson } from './cache-store.uts'
+
+// 本地字段读取（不依赖 api-client，避免与 session-state 循环引用）
+function stringValue(source: any, key: string): string {
+  if (source == null) {
+    return ''
+  }
+  const value = source[key]
+  return value == null ? '' : value.toString()
+}
+
+function numberValue(source: any, key: string): number {
+  if (source == null) {
+    return 0
+  }
+  const value = source[key]
+  return value == null ? 0 : Number(value)
+}
+
+const CHAT_LIST_KEY = 'faceto.chat.list'
+const CHAT_INDEX_KEY = 'faceto.chat.index'
+const CHAT_MESSAGE_PREFIX = 'faceto.chat.messages.'
+const MAX_CACHED_MESSAGES = 50
+
+function messageFromJson(data: any): ChatMessageItem {
+  return {
+    messageNo: stringValue(data, 'messageNo'),
+    conversationId: stringValue(data, 'conversationId'),
+    sequence: numberValue(data, 'sequence'),
+    senderPublicId: stringValue(data, 'senderPublicId'),
+    senderRole: stringValue(data, 'senderRole'),
+    messageType: stringValue(data, 'messageType'),
+    content: stringValue(data, 'content'),
+    imageUrl: stringValue(data, 'imageUrl'),
+    clientMessageId: stringValue(data, 'clientMessageId'),
+    createdAt: stringValue(data, 'createdAt'),
+    revoked: data['revoked'] == true,
+    isSelf: data['isSelf'] == true
+  }
+}
+
+function conversationFromJson(data: any): ChatConversation {
+  return {
+    conversationId: stringValue(data, 'conversationId'),
+    orderNo: stringValue(data, 'orderNo'),
+    orderStatus: stringValue(data, 'orderStatus'),
+    serviceTitle: stringValue(data, 'serviceTitle'),
+    coverImage: stringValue(data, 'coverImage'),
+    peerName: stringValue(data, 'peerName'),
+    peerAvatar: stringValue(data, 'peerAvatar'),
+    lastMessageText: stringValue(data, 'lastMessageText'),
+    lastMessageTime: stringValue(data, 'lastMessageTime'),
+    unreadCount: numberValue(data, 'unreadCount'),
+    canSend: data['canSend'] == true,
+    latestSequence: numberValue(data, 'latestSequence'),
+    lastReadSequence: numberValue(data, 'lastReadSequence')
+  }
+}
+
+function rememberConversationId(conversationId: string) {
+  const raw = loadCacheJson(CHAT_INDEX_KEY)
+  const existing = raw.length > 0 ? raw.split(',') : []
+  for (let i = 0; i < existing.length; i++) {
+    if (existing[i] == conversationId) {
+      return
+    }
+  }
+  existing.push(conversationId)
+  // 只保留最近 20 个会话缓存
+  const trimmed: string[] = []
+  const start = existing.length > 20 ? existing.length - 20 : 0
+  for (let i = start; i < existing.length; i++) {
+    trimmed.push(existing[i])
+  }
+  saveCacheJson(CHAT_INDEX_KEY, trimmed.join(','))
+}
+
+export function saveCachedMessages(conversationId: string, items: ChatMessageItem[]) {
+  if (conversationId.length == 0 || items.length == 0) {
+    return
+  }
+  // 只保留最近 N 条
+  const recent: ChatMessageItem[] = []
+  const start = items.length > MAX_CACHED_MESSAGES ? items.length - MAX_CACHED_MESSAGES : 0
+  for (let i = start; i < items.length; i++) {
+    recent.push(items[i])
+  }
+  saveCacheJson(CHAT_MESSAGE_PREFIX + conversationId, JSON.stringify(recent))
+  rememberConversationId(conversationId)
+}
+
+export function loadCachedMessages(conversationId: string): ChatMessageItem[] {
+  const result: ChatMessageItem[] = []
+  if (conversationId.length == 0) {
+    return result
+  }
+  const raw = loadCacheJson(CHAT_MESSAGE_PREFIX + conversationId)
+  if (raw.length == 0) {
+    return result
+  }
+  try {
+    const list = JSON.parse(raw)
+    if (list == null) {
+      return result
+    }
+    for (let i = 0; i < list.length; i++) {
+      result.push(messageFromJson(list[i]))
+    }
+  } catch (error) {
+    return result
+  }
+  return result
+}
+
+export function saveCachedConversations(items: ChatConversation[]) {
+  if (items.length == 0) {
+    return
+  }
+  saveCacheJson(CHAT_LIST_KEY, JSON.stringify(items))
+}
+
+export function loadCachedConversations(): ChatConversation[] {
+  const result: ChatConversation[] = []
+  const raw = loadCacheJson(CHAT_LIST_KEY)
+  if (raw.length == 0) {
+    return result
+  }
+  try {
+    const list = JSON.parse(raw)
+    if (list == null) {
+      return result
+    }
+    for (let i = 0; i < list.length; i++) {
+      result.push(conversationFromJson(list[i]))
+    }
+  } catch (error) {
+    return result
+  }
+  return result
+}
+
+// 退出登录清理
+export function clearChatCaches() {
+  clearCacheJson(CHAT_LIST_KEY)
+  const raw = loadCacheJson(CHAT_INDEX_KEY)
+  if (raw.length > 0) {
+    const ids = raw.split(',')
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i].length > 0) {
+        clearCacheJson(CHAT_MESSAGE_PREFIX + ids[i])
+      }
+    }
+  }
+  clearCacheJson(CHAT_INDEX_KEY)
+}

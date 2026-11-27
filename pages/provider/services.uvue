@@ -3,11 +3,11 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">服务管理</text>
 				<view class="create-button" @click="createService">
-					<text class="create-plus">＋</text>
+					<image class="ui-icon" src="/static/ui/icon-add.png" mode="aspectFit" style="width: 36rpx; height: 36rpx;"></image>
 					<text class="create-text">创建服务</text>
 				</view>
 			</view>

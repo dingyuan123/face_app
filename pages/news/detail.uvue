@@ -4,11 +4,11 @@
 			<view class="page-content">
 				<view class="nav-bar">
 					<view class="nav-button" @click="goBack">
-						<text class="nav-icon">‹</text>
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 					</view>
 					<text class="nav-title">资讯详情</text>
 					<view class="nav-button" @click="openMore">
-						<text class="nav-icon">···</text>
+						<image class="ui-icon" src="/static/ui/icon-more.png" mode="aspectFit" style="width: 42rpx; height: 42rpx;"></image>
 					</view>
 				</view>
 
@@ -27,7 +27,7 @@
 							<view class="author-name-row">
 								<text class="author-name">{{ news.author }}</text>
 								<view v-if="news.verified" class="verified-pill">
-									<text class="verified-text">✓ 官方认证</text>
+									<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">官方认证</text></view>
 								</view>
 							</view>
 							<text class="article-meta">{{ news.publishedAt }} · {{ news.readTime }}</text>
@@ -72,15 +72,15 @@
 				/>
 			</view>
 			<view class="action-item" @click="toggleLike">
-				<text class="action-icon">♡</text>
+				<image class="action-heart-image" :src="liked ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
 				<text class="action-count">1.2k</text>
 			</view>
 			<view class="action-item" @click="toggleFavorite">
-				<text class="action-icon">♧</text>
+				<image class="action-heart-image" :src="favorited ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
 				<text class="action-label">收藏</text>
 			</view>
 			<view class="action-item" @click="shareArticle">
-				<text class="action-icon">↑</text>
+				<image class="ui-icon" src="/static/ui/icon-share.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 				<text class="action-label">分享</text>
 			</view>
 		</view>
@@ -88,17 +88,61 @@
 </template>
 
 <script setup lang="uts">
-	import { getNewsDetail } from '../../services/service-container.uts'
-	import type { NewsDetail } from '../../types/models.uts'
+	import { getNewsDetailData } from '../../services/service-container.uts'
+	import type { NewsDetail, NewsDetailResult, NewsRecommendation } from '../../types/models.uts'
 
-	const news = ref<NewsDetail>(getNewsDetail('news-001'))
+	function emptyNewsDetail(): NewsDetail {
+		return {
+			id: '',
+			title: '',
+			subtitle: '',
+			category: '',
+			author: '',
+			authorAvatar: '/static/avatars/platform.png',
+			verified: false,
+			publishedAt: '',
+			readTime: '',
+			coverImage: '',
+			intro: '',
+			sectionTitle: '资讯内容',
+			sectionDescription: '',
+			recommendation: {
+				title: '相关服务',
+				subtitle: '点击查看更多服务信息',
+				price: '',
+				serviceId: ''
+			},
+			outro: ''
+		}
+	}
+
+	const news = ref<NewsDetail>(emptyNewsDetail())
 	const comment = ref('')
 	const liked = ref(false)
 	const favorited = ref(false)
 
 	onLoad((options) => {
 		const id = options['newsId'] as string
-		news.value = getNewsDetail(id != null && id.length > 0 ? decodeURIComponent(id) : 'news-001')
+		const newsId = id != null && id.length > 0 ? decodeURIComponent(id) : ''
+		if (newsId.length == 0) {
+			uni.showToast({
+				title: '缺少资讯 ID',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		getNewsDetailData(newsId).then((result: NewsDetailResult) => {
+			if (result.ok && result.detail != null) {
+				news.value = result.detail
+				return
+			}
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'none'
+			})
+		})
 	})
 
 	function onCommentInput(event: InputEvent) {
@@ -132,6 +176,14 @@
 	}
 
 	function openService() {
+		if (news.value.recommendation.serviceId.length == 0) {
+			uni.showToast({
+				title: '该资讯暂未关联服务',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
 		uni.navigateTo({
 			url: '/pages/service/detail?serviceId=' + encodeURIComponent(news.value.recommendation.serviceId)
 		})
@@ -419,6 +471,12 @@
 	.action-icon {
 		font-size: 36rpx;
 		color: #253047;
+	}
+
+	.action-heart-image {
+		width: 22px;
+		height: 22px;
+		margin-right: 6px;
 	}
 
 	.action-count,

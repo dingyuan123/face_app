@@ -110,6 +110,15 @@ export function getProviderDetail(id: string): ProviderDetail {
     city: '泸州江阳区',
     distance: '距你 1.2km',
     verified: true,
+    categoryLabel: '运动',
+    followerCount: 128,
+    favoriteCount: 32,
+    rating: 4.9,
+    reviewCount: 31,
+    availabilityCount: 3,
+    startingPrice: '¥68/小时',
+    followed: false,
+    favorited: false,
     galleryImages: [
       '/static/content/billiards.png',
       '/static/content/city.png',
@@ -142,7 +151,8 @@ export function getProviderDetail(id: string): ProviderDetail {
         location: '泸州 · 龙马潭区',
         tags: ['羽毛球搭子', '周末活动']
       }
-    ]
+    ],
+    reviews: reviews
   }
 }
 

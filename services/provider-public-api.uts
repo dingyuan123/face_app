@@ -1,0 +1,406 @@
+import {
+  ProviderAvailabilityItem,
+  ProviderAvailabilityListResult,
+  ProviderDetail,
+  ProviderMomentItem,
+  ProviderPublicDetailResult,
+  ProviderReviewListResult,
+  ProviderServiceItem,
+  ReviewItem
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestGetOptionalAuth,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+import { getOrCreateVisitorId } from './referral-context.uts'
+import { API_CONFIG } from './api-config.uts'
+
+function absoluteUrl(url: string): string {
+  if (url.length == 0) {
+    return ''
+  }
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    return url
+  }
+  return API_CONFIG.origin + url
+}
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  return absoluteUrl(value)
+}
+
+function firstMediaUrl(source: any, key: string): string {
+  if (source == null) {
+    return ''
+  }
+  const media = source[key]
+  if (media == null) {
+    return ''
+  }
+  if (media.length != null) {
+    return media.length > 0 ? mediaUrl(media[0]) : ''
+  }
+  return mediaUrl(media)
+}
+
+function stringArray(source: any, key: string): string[] {
+  const values: string[] = []
+  if (source == null) {
+    return values
+  }
+  const raw = source[key]
+  if (raw == null) {
+    return values
+  }
+  for (let i = 0; i < raw.length; i++) {
+    values.push(raw[i].toString())
+  }
+  return values
+}
+
+function categoryLabel(code: string): string {
+  if (code == 'SPORT') {
+    return '运动'
+  }
+  if (code == 'ENTERTAINMENT') {
+    return '娱乐'
+  }
+  if (code == 'FOOD') {
+    return '美食'
+  }
+  if (code == 'TRAVEL') {
+    return '旅行'
+  }
+  if (code == 'LIFESTYLE') {
+    return '生活方式'
+  }
+  if (code == 'LEARNING') {
+    return '学习'
+  }
+  return code.length > 0 ? code : '综合'
+}
+
+function cityLabel(code: string): string {
+  if (code == 'LZ') {
+    return '泸州'
+  }
+  return code
+}
+
+function locationLabel(code: string): string {
+  if (code == 'PUBLIC_PLACE' || code == 'PUBLIC_RATE') {
+    return '公共场所见面'
+  }
+  if (code == 'ONLINE') {
+    return '线上服务'
+  }
+  return code
+}
+
+function priceText(service: any): string {
+  const display = stringValue(service, 'price_display')
+  if (display.length == 0) {
+    return '价格待定'
+  }
+  if (display.startsWith('¥') || display.startsWith('$') || display.startsWith('€')) {
+    return display
+  }
+  const price = service['price']
+  const currency = stringValue(price, 'currency')
+  if (currency.length == 0 || currency == 'CNY') {
+    return '¥' + display
+  }
+  return currency + ' ' + display
+}
+
+function briefTitle(content: string): string {
+  let firstLine = ''
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i]
+    if (ch == '\n') {
+      break
+    }
+    firstLine += ch
+  }
+  const text = firstLine.trim().length > 0 ? firstLine.trim() : content.trim()
+  if (text.length > 30) {
+    return text.substring(0, 30) + '…'
+  }
+  return text.length > 0 ? text : '动态'
+}
+
+// 后端展示对象数组（tags/categories）取中文 name；无 name 时忽略
+function displayNames(source: any): string[] {
+  const names: string[] = []
+  if (source == null) {
+    return names
+  }
+  for (let i = 0; i < source.length; i++) {
+    const name = stringValue(source[i], 'name')
+    if (name.length > 0) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function mapService(data: any, rating: number, reviewCount: number): ProviderServiceItem {
+  // 标签优先使用后端中文展示名（tags[].name），不再直接显示枚举代码
+  const tagNames = displayNames(data['tags'])
+  const tags = tagNames.length > 0 ? tagNames : stringArray(data, 'tag_codes')
+  const category = stringValue(data, 'category_code')
+  const categoryDisplay = stringValue(data['category'], 'name')
+  const introduction = stringValue(data, 'introduction')
+  const duration = numberValue(data, 'duration_minutes')
+  const locationType = stringValue(data, 'location_type')
+  return {
+    id: stringValue(data, 'id'),
+    version: numberValue(data, 'slot_version') > 0 ? numberValue(data, 'slot_version') : numberValue(data, 'version'),
+    title: stringValue(data, 'title'),
+    tag: tags.length > 0 ? tags[0] : (categoryDisplay.length > 0 ? categoryDisplay : categoryLabel(category)),
+    duration: duration > 0 ? duration.toString() + ' 分钟' : '时长待定',
+    format: locationLabel(locationType),
+    soldCount: numberValue(data, 'sold_count'),
+    price: priceText(data),
+    priceAmountMinor: numberValue(data['price'], 'amount_minor'),
+    currency: stringValue(data['price'], 'currency'),
+    durationMinutes: duration,
+    coverImage: firstMediaUrl(data, 'cover_media'),
+    description: introduction,
+    contentLines: introduction.length > 0 ? [introduction] : [],
+    locationType: locationType,
+    locationText: locationLabel(locationType),
+    rating: rating,
+    reviewCount: reviewCount,
+    reviews: []
+  }
+}
+
+function mapMoment(data: any): ProviderMomentItem {
+  const content = stringValue(data, 'content')
+  return {
+    id: stringValue(data, 'id'),
+    title: briefTitle(content),
+    description: content,
+    coverImage: firstMediaUrl(data, 'cover_media'),
+    likeCount: numberValue(data, 'like_count'),
+    commentCount: numberValue(data, 'comment_count'),
+    publishedAt: stringValue(data, 'published_at'),
+    location: '',
+    tags: stringArray(data, 'tag_codes')
+  }
+}
+
+function mapReview(data: any): ReviewItem {
+  const anonymous = data['is_anonymous'] == true
+  const user = data['user']
+  const avatar = user == null ? null : user['avatar_media']
+  return {
+    id: stringValue(data, 'id'),
+    reviewerName: anonymous ? '匿名用户' : stringValue(user, 'nickname').length > 0 ? stringValue(user, 'nickname') : '用户',
+    reviewerAvatar: avatar == null ? '' : stringValue(avatar, 'display_url'),
+    rating: numberValue(data, 'rating'),
+    content: stringValue(data, 'content'),
+    createdAt: stringValue(data, 'created_at')
+  }
+}
+
+function mapAvailability(data: any): ProviderAvailabilityItem {
+  const service = data['service']
+  const price = service == null ? null : service['price']
+  return {
+    id: stringValue(data, 'slot_id'),
+    serviceId: stringValue(service, 'id'),
+    serviceTitle: stringValue(service, 'title'),
+    startAt: stringValue(data, 'start_at'),
+    endAt: stringValue(data, 'end_at'),
+    status: stringValue(data, 'status'),
+    version: numberValue(data, 'version'),
+    serviceVersion: numberValue(service, 'version'),
+    durationMinutes: numberValue(service, 'duration_minutes'),
+    priceAmountMinor: numberValue(price, 'amount_minor'),
+    priceDisplay: stringValue(service, 'price_display'),
+    currency: stringValue(price, 'currency')
+  }
+}
+
+function ratingValue(statistics: any): number {
+  const value = statistics == null ? null : statistics['rating']
+  return value == null ? 0 : Number(value)
+}
+
+export function getProviderPublicDetail(providerId: string): Promise<ProviderPublicDetailResult> {
+  return requestGetOptionalAuth('/providers/' + encodeURIComponent(providerId) + '/', getAccessToken(), getOrCreateVisitorId()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'PROVIDER_PUBLIC_DETAIL_FAILED',
+        message: businessMessage(result),
+        provider: null
+      }
+    }
+    const data = payload(result.body)
+    const summary = data['provider']
+    const statistics = data['statistics']
+    const viewerState = data['viewer_state']
+    const categoryCodes = stringArray(data, 'category_codes')
+    const tagNames = displayNames(data['tags'])
+    const tags = tagNames.length > 0 ? tagNames : stringArray(data, 'tag_codes')
+    const categoryNames = displayNames(data['categories'])
+    const services = data['services']
+    const moments = data['moments']
+    const serviceItems: ProviderServiceItem[] = []
+    if (services != null) {
+      for (let i = 0; i < services.length; i++) {
+        serviceItems.push(mapService(services[i], ratingValue(statistics), numberValue(statistics, 'review_count')))
+      }
+    }
+    const momentItems: ProviderMomentItem[] = []
+    if (moments != null) {
+      for (let i = 0; i < moments.length; i++) {
+        momentItems.push(mapMoment(moments[i]))
+      }
+    }
+    const gallery: string[] = []
+    const photos = data['photo_media']
+    if (photos != null) {
+      for (let i = 0; i < photos.length; i++) {
+        const url = mediaUrl(photos[i])
+        if (url.length > 0) {
+          gallery.push(url)
+        }
+      }
+    }
+    if (gallery.length == 0 && serviceItems.length > 0) {
+      gallery.push(serviceItems[0].coverImage)
+    }
+    const avatar = mediaUrl(summary['avatar_media'])
+    if (gallery.length == 0 && avatar.length > 0) {
+      gallery.push(avatar)
+    }
+    let categoryText = categoryNames.length > 0 ? categoryNames[0] : ''
+    if (categoryText.length == 0) {
+      categoryText = categoryCodes.length > 0 ? categoryLabel(categoryCodes[0]) : '综合'
+    }
+    const introduction = stringValue(summary, 'introduction')
+    const signature = stringValue(summary, 'signature')
+    return {
+      ok: true,
+      code: 'PROVIDER_PUBLIC_DETAIL_LOADED',
+      message: '服务者资料已加载',
+      provider: {
+        id: stringValue(summary, 'public_id'),
+        providerName: stringValue(summary, 'nickname'),
+        avatar: avatar,
+        themeTitle: signature.length > 0 ? signature : (tags.length > 0 ? tags[0] : categoryText),
+        subtitle: cityLabel(stringValue(summary, 'city_code')) + ' · ' + categoryText,
+        bio: introduction.length > 0 ? introduction : signature,
+        age: numberValue(summary, 'age'),
+        city: cityLabel(stringValue(summary, 'city_code')),
+        distance: '',
+        verified: false,
+        categoryLabel: categoryText,
+        followerCount: numberValue(statistics, 'follower_count'),
+        favoriteCount: numberValue(statistics, 'favorite_count'),
+        rating: ratingValue(statistics),
+        reviewCount: numberValue(statistics, 'review_count'),
+        availabilityCount: 0,
+        startingPrice: serviceItems.length > 0 ? serviceItems[0].price : '价格待定',
+        followed: viewerState != null && viewerState['is_following'] == true,
+        favorited: viewerState != null && viewerState['is_favorited'] == true,
+        galleryImages: gallery,
+        momentCount: momentItems.length,
+        serviceCount: serviceItems.length,
+        services: serviceItems,
+        moments: momentItems,
+        reviews: []
+      }
+    }
+  })
+}
+
+export function getProviderPublicReviews(providerId: string): Promise<ProviderReviewListResult> {
+  return requestGetOptionalAuth('/providers/' + encodeURIComponent(providerId) + '/reviews/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'PROVIDER_REVIEWS_FAILED',
+        message: businessMessage(result),
+        items: [],
+        rating: 0,
+        reviewCount: 0
+      }
+    }
+    const data = payload(result.body)
+    const items: ReviewItem[] = []
+    let ratingTotal = 0
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        const item = mapReview(data[i])
+        items.push(item)
+        ratingTotal += item.rating
+      }
+    }
+    return {
+      ok: true,
+      code: 'PROVIDER_REVIEWS_LOADED',
+      message: '评价已加载',
+      items: items,
+      rating: items.length > 0 ? ratingTotal / items.length : 0,
+      reviewCount: items.length
+    }
+  })
+}
+
+export function getProviderAvailability(
+  providerId: string,
+  date: string = '',
+  dateFrom: string = '',
+  dateTo: string = '',
+  serviceId: string = ''
+): Promise<ProviderAvailabilityListResult> {
+  let path = '/providers/' + encodeURIComponent(providerId) + '/availability/?timezone=' + encodeURIComponent('Asia/Shanghai')
+  if (date.length > 0) {
+    path += '&date=' + encodeURIComponent(date)
+  } else if (dateFrom.length > 0 && dateTo.length > 0) {
+    path += '&date_from=' + encodeURIComponent(dateFrom) + '&date_to=' + encodeURIComponent(dateTo)
+  }
+  if (serviceId.length > 0) {
+    path += '&service_id=' + encodeURIComponent(serviceId)
+  }
+  return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'PROVIDER_AVAILABILITY_FAILED',
+        message: businessMessage(result),
+        items: []
+      }
+    }
+    const data = payload(result.body)
+    const items: ProviderAvailabilityItem[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        items.push(mapAvailability(data[i]))
+      }
+    }
+    return {
+      ok: true,
+      code: 'PROVIDER_AVAILABILITY_LOADED',
+      message: '可预约时间已加载',
+      items: items
+    }
+  })
+}

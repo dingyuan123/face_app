@@ -1,0 +1,110 @@
+<template>
+	<view class="page">
+		<view class="nav-bar">
+			<view class="nav-button" @click="goBack">
+				<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+			</view>
+			<text class="nav-title">{{ title }}</text>
+			<view class="nav-placeholder"></view>
+		</view>
+		<web-view
+			id="agreement-web-view"
+			class="web-view"
+			:src="url"
+			:webview-styles="webViewStyles"
+			@load="onWebLoad"
+			@error="onWebError"
+		></web-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { getAgreementDefinition, getAgreementUrl } from '../../services/agreement-config.uts'
+
+	const code = ref('terms')
+	const title = ref('用户服务协议')
+	// 默认先给一个有效地址，确保组件创建时就有内容可加载
+	const url = ref(getAgreementUrl('terms'))
+
+	const webViewStyles = computed(() : WebViewStyles => {
+		return {
+			progress: {
+				color: '#FD5A6B'
+			}
+		}
+	})
+
+	onLoad((options) => {
+		if (options != null) {
+			const value = options['code'] as string
+			if (value != null && value.length > 0) {
+				code.value = decodeURIComponent(value)
+			}
+		}
+		const definition = getAgreementDefinition(code.value)
+		if (definition != null) {
+			title.value = definition.title
+		}
+		url.value = getAgreementUrl(code.value)
+	})
+
+	function onWebLoad(event: UniWebViewLoadEvent) {
+		console.log('agreement web-view loaded', event.detail.url)
+	}
+
+	function onWebError(event: UniWebViewErrorEvent) {
+		console.log('agreement web-view error', event.detail.errCode, event.detail.errMsg)
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/agreement/entry'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFFFFF;
+	}
+
+	.nav-bar {
+		height: 128rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFF9F5;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 42rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.web-view {
+		flex: 1;
+		width: 100%;
+		height: calc(100vh - 128rpx - var(--uni-safe-area-inset-top));
+	}
+</style>

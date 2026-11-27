@@ -1,0 +1,125 @@
+// 优惠券真实接口：我的优惠券列表/详情、领取优惠券。
+// 路径常量集中在本文件；接口按 OpenAPI 2026-11-27 版实现。
+import {
+  CouponClaimResult,
+  CouponData,
+  CouponDetailResult,
+  CouponListResult
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function listItems(data: any, key: string): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  const value = data[key]
+  return value != null ? value : data['items']
+}
+
+export const COUPONS_PATH = '/coupons/'
+export const COUPON_CLAIM_PATH = '/coupon-templates/'
+
+function mapCoupon(data: any): CouponData {
+  return {
+    couponNo: stringValue(data, 'coupon_no'),
+    templateNo: stringValue(data, 'template_no'),
+    code: stringValue(data, 'code'),
+    name: stringValue(data, 'name'),
+    status: stringValue(data, 'status'),
+    statusText: stringValue(data, 'status_text'),
+    currency: stringValue(data, 'currency'),
+    discountAmountMinor: numberValue(data, 'discount_amount_minor'),
+    minSpendAmountMinor: numberValue(data, 'min_spend_amount_minor'),
+    scopeType: stringValue(data, 'scope_type'),
+    scopeTypeText: stringValue(data, 'scope_type_text'),
+    scopeValue: stringValue(data, 'scope_value'),
+    validFrom: stringValue(data, 'valid_from'),
+    validTo: stringValue(data, 'valid_to'),
+    sourceType: stringValue(data, 'source_type'),
+    sourceTypeText: stringValue(data, 'source_type_text'),
+    issuedAt: stringValue(data, 'issued_at'),
+    usedAt: stringValue(data, 'used_at'),
+    version: numberValue(data, 'version')
+  }
+}
+
+// 我的优惠券列表：status = AVAILABLE / USED / EXPIRED / ALL
+export function getMyCoupons(status: string, page: number, pageSize: number): Promise<CouponListResult> {
+  const path = COUPONS_PATH + '?status=' + encodeURIComponent(status) + '&page=' + page.toString() + '&page_size=' + pageSize.toString()
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'COUPON_LIST_FAILED', message: businessMessage(result), items: [], total: 0, page: page, pageSize: pageSize, status: status }
+      }
+      const data = payload(result.body)
+      const source = listItems(data, 'items')
+      const items: CouponData[] = []
+      if (source != null) {
+        for (let i = 0; i < source.length; i++) {
+          items.push(mapCoupon(source[i]))
+        }
+      }
+      return {
+        ok: true,
+        code: 'COUPON_LIST_LOADED',
+        message: '优惠券已加载',
+        items: items,
+        total: numberValue(data, 'total'),
+        page: numberValue(data, 'page'),
+        pageSize: numberValue(data, 'page_size'),
+        status: stringValue(data, 'status')
+      }
+    } catch (error) {
+      return { ok: false, code: 'COUPON_LIST_PARSE_FAILED', message: '优惠券解析失败', items: [], total: 0, page: page, pageSize: pageSize, status: status }
+    }
+  })
+}
+
+// 优惠券详情
+export function getCouponDetail(couponNo: string): Promise<CouponDetailResult> {
+  return requestGet(COUPONS_PATH + encodeURIComponent(couponNo) + '/', getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'COUPON_DETAIL_FAILED', message: businessMessage(result), coupon: null }
+      }
+      return { ok: true, code: 'COUPON_DETAIL_LOADED', message: '优惠券详情已加载', coupon: mapCoupon(payload(result.body)) }
+    } catch (error) {
+      return { ok: false, code: 'COUPON_DETAIL_PARSE_FAILED', message: '优惠券详情解析失败', coupon: null }
+    }
+  })
+}
+
+// 领取优惠券（幂等：重复领取复用同一实例）
+export function claimCoupon(templateNo: string): Promise<CouponClaimResult> {
+  return requestPost(COUPON_CLAIM_PATH + encodeURIComponent(templateNo) + '/claim/', {}, 'faceto-coupon-claim-' + templateNo, getAccessToken()).then((result: HttpResult) => {
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return { ok: false, code: 'COUPON_CLAIM_FAILED', message: businessMessage(result), coupon: null, created: false, reused: false }
+      }
+      const data = payload(result.body)
+      return {
+        ok: true,
+        code: 'COUPON_CLAIMED',
+        message: data['reused'] == true ? '该券已领取过' : '领取成功',
+        coupon: mapCoupon(data['coupon']),
+        created: data['created'] == true,
+        reused: data['reused'] == true
+      }
+    } catch (error) {
+      return { ok: false, code: 'COUPON_CLAIM_PARSE_FAILED', message: '领取结果解析失败', coupon: null, created: false, reused: false }
+    }
+  })
+}

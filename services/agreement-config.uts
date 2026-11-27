@@ -1,0 +1,50 @@
+import { API_CONFIG } from './api-config.uts'
+
+export type AgreementDefinition = {
+  code: string,
+  title: string,
+  path: string
+}
+
+const AGREEMENTS: AgreementDefinition[] = [
+  {
+    code: 'terms',
+    title: '用户服务协议',
+    path: '/terms'
+  },
+  {
+    code: 'privacy',
+    title: '用户隐私协议',
+    path: '/privacy'
+  }
+]
+
+export function getAgreementDefinitions(): AgreementDefinition[] {
+  const items: AgreementDefinition[] = []
+  for (let i = 0; i < AGREEMENTS.length; i++) {
+    items.push(AGREEMENTS[i])
+  }
+  return items
+}
+
+export function getAgreementDefinition(code: string): AgreementDefinition | null {
+  for (let i = 0; i < AGREEMENTS.length; i++) {
+    if (AGREEMENTS[i].code == code) {
+      return AGREEMENTS[i]
+    }
+  }
+  return null
+}
+
+export function getAgreementUrl(code: string): string {
+  const definition = getAgreementDefinition(code)
+  return definition == null ? '' : API_CONFIG.origin + definition.path
+}
+
+export function isAgreementAccepted(): boolean {
+  return uni.getStorageSync('faceto.agreements.accepted') == true
+}
+
+export function acceptAgreements() {
+  uni.setStorageSync('faceto.agreements.accepted', true)
+}

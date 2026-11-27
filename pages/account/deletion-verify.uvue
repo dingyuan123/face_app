@@ -1,0 +1,529 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">账号注销</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<text class="step-label">03 / 验证本人身份</text>
+				<text class="page-title">确认是你本人操作</text>
+				<text class="page-desc">为保障账号安全，请使用绑定手机号完成验证。验证通过后，还需再次确认注销。</text>
+
+				<view class="code-card">
+					<text class="code-label">验证码已发送至</text>
+					<text class="phone-text">{{ phoneMasked }}</text>
+					<text class="code-label code-label-space">短信验证码</text>
+					<view class="code-box-wrap">
+						<view class="code-box-row">
+							<view v-for="(ch, index) in codeCells" :key="index" class="code-box" :class="index == code.length ? 'code-box-active' : ''">
+								<text class="code-box-text">{{ ch }}</text>
+							</view>
+						</view>
+						<input class="code-input-hidden" type="number" :value="code" maxlength="6" @input="onCodeInput" />
+					</view>
+					<text class="countdown" :class="countdown > 0 ? '' : 'countdown-active'" @click="resendCode">{{ countdown > 0 ? countdown + ' 秒后可重新获取' : '重新获取验证码' }}</text>
+				</view>
+
+				<view class="help-card">
+					<text class="help-title">收不到验证码？</text>
+					<text class="help-desc">请确认手机信号正常，或检查短信拦截记录。验证码过期后可重新获取。</text>
+				</view>
+
+				<view class="support-row" @click="openHelp">
+					<text class="support-link">原手机号已停用？</text>
+					<text class="support-strong">联系客服核验身份</text>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="action-bar">
+			<view class="primary-button" :class="code.length == 6 ? '' : 'primary-button-disabled'" @click="openConfirm">
+				<text class="primary-text">验证并继续</text>
+			</view>
+			<view class="secondary-button" @click="goBack">
+				<text class="secondary-text">暂不注销</text>
+			</view>
+		</view>
+
+		<view v-if="showConfirm" class="dialog-overlay">
+			<view class="dialog-card">
+				<view class="dialog-icon">
+					<image class="dialog-icon-image" src="/static/ui/icon-warning.png" mode="aspectFit"></image>
+				</view>
+				<text class="dialog-title">确认注销当前账号?</text>
+				<text class="dialog-desc">账号 {{ phoneMasked }} 注销后无法恢复。你的资料、内容和权益将按注销须知处理。</text>
+				<view class="dialog-warn">
+					<text class="dialog-warn-title">此操作不是退出登录</text>
+					<text class="dialog-warn-desc">如只想暂时离开，可选择「暂不注销」。</text>
+				</view>
+				<view class="dialog-secondary" @click="showConfirm = false">
+					<text class="dialog-secondary-text">暂不注销</text>
+				</view>
+				<view class="dialog-primary" @click="submitDeletion">
+					<text class="dialog-primary-text">{{ submitting ? '注销中...' : '确认注销' }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { confirmAccountDeletionData, sendDeletionSmsCodeData } from '../../services/service-container.uts'
+	import type { DeletionConfirmResult, DeletionSmsResult } from '../../types/models.uts'
+	import { logout as clearLocalSession } from '../../state/session-state.uts'
+
+	const phoneMasked = ref('绑定手机号')
+	const code = ref('')
+	const countdown = ref(0)
+	const showConfirm = ref(false)
+	const submitting = ref(false)
+	let countdownTimer = 0
+
+	// 数组显式重建（遵守 Android 数组 computed 禁令）
+	const codeCells = ref<string[]>(['', '', '', '', '', ''])
+
+	function syncCodeCells() {
+		const cells: string[] = []
+		for (let i = 0; i < 6; i++) {
+			cells.push(i < code.value.length ? code.value.substring(i, i + 1) : '')
+		}
+		codeCells.value = cells
+	}
+
+	onShow(() => {
+		sendSms()
+	})
+
+	onUnload(() => {
+		if (countdownTimer != 0) {
+			clearInterval(countdownTimer)
+			countdownTimer = 0
+		}
+	})
+
+	function sendSms() {
+		sendDeletionSmsCodeData().then((result: DeletionSmsResult) => {
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'error'
+			})
+			if (result.ok) {
+				if (result.phoneMasked.length > 0) {
+					phoneMasked.value = result.phoneMasked
+				}
+				startCountdown(48)
+			}
+		})
+	}
+
+	function startCountdown(seconds: number) {
+		countdown.value = seconds
+		if (countdownTimer != 0) {
+			clearInterval(countdownTimer)
+		}
+		countdownTimer = setInterval(() => {
+			countdown.value = countdown.value - 1
+			if (countdown.value <= 0) {
+				countdown.value = 0
+				clearInterval(countdownTimer)
+				countdownTimer = 0
+			}
+		}, 1000)
+	}
+
+	function resendCode() {
+		if (countdown.value > 0) {
+			return
+		}
+		sendSms()
+	}
+
+	function onCodeInput(event: InputEvent) {
+		code.value = event.detail.value
+		syncCodeCells()
+	}
+
+	function openConfirm() {
+		if (code.value.length != 6) {
+			uni.showToast({
+				title: '请输入 6 位短信验证码',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		showConfirm.value = true
+	}
+
+	function submitDeletion() {
+		if (submitting.value) {
+			return
+		}
+		submitting.value = true
+		confirmAccountDeletionData(code.value).then((result: DeletionConfirmResult) => {
+			submitting.value = false
+			if (!result.ok) {
+				showConfirm.value = false
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'error'
+				})
+				return
+			}
+			clearLocalSession()
+			uni.navigateTo({
+				url: '/pages/account/deletion-done?phone=' + encodeURIComponent(result.phoneMasked.length > 0 ? result.phoneMasked : phoneMasked.value)
+			})
+		})
+	}
+
+	function openHelp() {
+		uni.navigateTo({
+			url: '/pages/help/help'
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/settings/settings'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 30rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+		background-color: #FFFFFF;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.step-label {
+		margin: 30rpx 32rpx 0;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #B0846F;
+	}
+
+	.page-title {
+		margin: 22rpx 32rpx 0;
+		font-size: 52rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.page-desc {
+		margin: 18rpx 32rpx 0;
+		font-size: 27rpx;
+		color: #5B5661;
+		line-height: 42rpx;
+	}
+
+	.code-card {
+		margin: 34rpx 32rpx 0;
+		padding: 32rpx;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.code-label {
+		font-size: 25rpx;
+		color: #8D817B;
+	}
+
+	.code-label-space {
+		margin-top: 30rpx;
+	}
+
+	.phone-text {
+		margin-top: 12rpx;
+		font-size: 48rpx;
+		font-weight: 800;
+		color: #1F1A17;
+	}
+
+	.code-box-wrap {
+		margin-top: 18rpx;
+		position: relative;
+		height: 108rpx;
+	}
+
+	.code-box-row {
+		flex-direction: row;
+		justify-content: space-between;
+	}
+
+	.code-box {
+		width: 88rpx;
+		height: 104rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF2EE;
+		border: 1rpx solid #F0D9D1;
+		border-radius: 16rpx;
+	}
+
+	.code-box-active {
+		border-color: #FD5A6B;
+	}
+
+	.code-box-text {
+		font-size: 44rpx;
+		font-weight: 700;
+		color: #1F1A17;
+	}
+
+	.code-input-hidden {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 100%;
+		height: 104rpx;
+		font-size: 28rpx;
+		color: #FD5A6B;
+		background-color: #FFFFFF;
+		opacity: 0;
+	}
+
+	.countdown {
+		margin-top: 20rpx;
+		font-size: 24rpx;
+		color: #B7A9A1;
+	}
+
+	.countdown-active {
+		color: #FD5A6B;
+	}
+
+	.help-card {
+		margin: 24rpx 32rpx 0;
+		padding: 26rpx;
+		background-color: #FFFFFF;
+		border-radius: 20rpx;
+	}
+
+	.help-title {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.help-desc {
+		margin-top: 12rpx;
+		font-size: 24rpx;
+		color: #8D817B;
+		line-height: 38rpx;
+	}
+
+	.support-row {
+		margin: 26rpx 32rpx 0;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.support-link {
+		font-size: 25rpx;
+		color: #FD5A6B;
+	}
+
+	.support-strong {
+		margin-left: 10rpx;
+		font-size: 25rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.bottom-space {
+		height: 30rpx;
+	}
+
+	.action-bar {
+		padding: 16rpx 32rpx;
+		padding-bottom: calc(16rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFF7F3;
+	}
+
+	.primary-button {
+		height: 108rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 32rpx;
+	}
+
+	.primary-button-disabled {
+		opacity: 0.5;
+	}
+
+	.primary-text {
+		font-size: 34rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+
+	.secondary-button {
+		margin-top: 10rpx;
+		height: 84rpx;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.secondary-text {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.dialog-overlay {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		align-items: center;
+		justify-content: center;
+		padding: 40rpx;
+		background-color: rgba(31, 26, 23, 0.55);
+	}
+
+	.dialog-card {
+		width: 100%;
+		padding: 40rpx 32rpx;
+		flex-direction: column;
+		align-items: center;
+		background-color: #FFFFFF;
+		border-radius: 32rpx;
+	}
+
+	.dialog-icon {
+		width: 88rpx;
+		height: 88rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFECEC;
+		border-radius: 44rpx;
+	}
+
+	.dialog-icon-image {
+		width: 48rpx;
+		height: 48rpx;
+	}
+
+	.dialog-title {
+		margin-top: 26rpx;
+		font-size: 40rpx;
+		font-weight: 800;
+		color: #1F1A17;
+		text-align: center;
+	}
+
+	.dialog-desc {
+		margin-top: 18rpx;
+		font-size: 26rpx;
+		color: #5B5661;
+		line-height: 40rpx;
+		text-align: center;
+	}
+
+	.dialog-warn {
+		margin-top: 26rpx;
+		width: 100%;
+		padding: 22rpx 26rpx;
+		flex-direction: column;
+		background-color: #FFF0EE;
+		border-radius: 18rpx;
+	}
+
+	.dialog-warn-title {
+		font-size: 26rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.dialog-warn-desc {
+		margin-top: 8rpx;
+		font-size: 23rpx;
+		color: #8D817B;
+	}
+
+	.dialog-secondary {
+		margin-top: 26rpx;
+		width: 100%;
+		height: 96rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF0EE;
+		border-radius: 22rpx;
+	}
+
+	.dialog-secondary-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.dialog-primary {
+		margin-top: 20rpx;
+		width: 100%;
+		height: 104rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 22rpx;
+	}
+
+	.dialog-primary-text {
+		font-size: 32rpx;
+		font-weight: 800;
+		color: #FFFFFF;
+	}
+</style>

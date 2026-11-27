@@ -1,0 +1,326 @@
+<template>
+	<view class="page">
+		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+			<view class="page-content">
+				<view class="nav-bar">
+					<view class="nav-button" @click="goBack">
+						<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+					</view>
+					<text class="nav-title">提交工单</text>
+					<view class="nav-placeholder"></view>
+				</view>
+
+				<view class="form-card">
+					<text class="field-label">问题分类</text>
+					<view class="chip-row">
+						<view v-for="option in categoryOptions" :key="option.value" class="chip" :class="category == option.value ? 'chip-active' : ''" @click="category = option.value">
+							<text class="chip-text" :class="category == option.value ? 'chip-text-active' : ''">{{ option.label }}</text>
+						</view>
+					</view>
+
+					<text class="field-label field-label-space">工单主题</text>
+					<input
+						class="input"
+						:value="subject"
+						maxlength="120"
+						placeholder="简单描述你遇到的问题"
+						placeholder-class="placeholder"
+						@input="onSubjectInput"
+					/>
+
+					<text class="field-label field-label-space">问题描述</text>
+					<textarea
+						class="textarea"
+						:value="description"
+						maxlength="500"
+						placeholder="请详细描述问题，便于客服快速处理"
+						placeholder-class="placeholder"
+						@input="onDescriptionInput"
+					></textarea>
+					<text class="count-text">{{ description.length }}/500</text>
+
+					<text class="field-label field-label-space">优先级</text>
+					<view class="chip-row">
+						<view v-for="option in priorityOptions" :key="option.value" class="chip" :class="priority == option.value ? 'chip-active' : ''" @click="priority = option.value">
+							<text class="chip-text" :class="priority == option.value ? 'chip-text-active' : ''">{{ option.label }}</text>
+						</view>
+					</view>
+
+					<text class="field-label field-label-space">关联订单号（选填）</text>
+					<input
+						class="input"
+						:value="relatedOrderNo"
+						maxlength="64"
+						placeholder="与订单相关时填写，便于客服核查"
+						placeholder-class="placeholder"
+						@input="onOrderInput"
+					/>
+				</view>
+
+				<view class="bottom-space"></view>
+			</view>
+		</scroll-view>
+
+		<view class="submit-bar">
+			<view class="submit-button" :class="submitting ? 'submit-disabled' : ''" @click="submitTicket">
+				<text class="submit-text">{{ submitting ? '提交中...' : '提交工单' }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { createSupportTicketData } from '../../services/service-container.uts'
+	import type { SupportTicketResult } from '../../types/models.uts'
+	import { sessionState } from '../../state/session-state.uts'
+	import { openLogin, SUPPORT_TICKET_CREATE_ROUTE } from '../../router/route-guard.uts'
+
+	const categoryOptions = [
+		{ value: 'ORDER', label: '订单问题' },
+		{ value: 'REFUND', label: '退款问题' },
+		{ value: 'ACCOUNT', label: '账号问题' },
+		{ value: 'CONTENT', label: '内容问题' },
+		{ value: 'FEEDBACK', label: '意见反馈' },
+		{ value: 'OTHER', label: '其他问题' }
+	]
+	const priorityOptions = [
+		{ value: 'LOW', label: '低' },
+		{ value: 'NORMAL', label: '普通' },
+		{ value: 'HIGH', label: '高' },
+		{ value: 'URGENT', label: '紧急' }
+	]
+
+	const category = ref('OTHER')
+	const priority = ref('NORMAL')
+	const subject = ref('')
+	const description = ref('')
+	const relatedOrderNo = ref('')
+	const submitting = ref(false)
+
+	onLoad((options) => {
+		if (options != null) {
+			const preset = options['category'] as string
+			if (preset != null && preset.length > 0) {
+				category.value = decodeURIComponent(preset)
+			}
+		}
+	})
+
+	function onSubjectInput(event: InputEvent) {
+		subject.value = event.detail.value
+	}
+
+	function onDescriptionInput(event: InputEvent) {
+		description.value = event.detail.value
+	}
+
+	function onOrderInput(event: InputEvent) {
+		relatedOrderNo.value = event.detail.value
+	}
+
+	function submitTicket() {
+		if (submitting.value) {
+			return
+		}
+		if (!sessionState.loggedIn) {
+			openLogin('support-ticket', SUPPORT_TICKET_CREATE_ROUTE, '')
+			return
+		}
+		const subjectText = subject.value.trim()
+		const descriptionText = description.value.trim()
+		if (subjectText.length < 2) {
+			uni.showToast({
+				title: '请填写工单主题（至少 2 个字）',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		if (descriptionText.length < 2) {
+			uni.showToast({
+				title: '请填写问题描述（至少 2 个字）',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		submitting.value = true
+		createSupportTicketData(category.value, subjectText, descriptionText, priority.value, relatedOrderNo.value).then((result: SupportTicketResult) => {
+			submitting.value = false
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: result.ok ? 'success' : 'error'
+			})
+			if (result.ok) {
+				setTimeout(() => {
+					uni.navigateBack({
+						delta: 1
+					})
+				}, 600)
+			}
+		})
+	}
+
+	function goBack() {
+		uni.navigateBack({
+			delta: 1,
+			fail: () => {
+				uni.reLaunch({
+					url: '/pages/help/help'
+				})
+			}
+		})
+	}
+</script>
+
+<style lang="scss">
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding-top: var(--uni-safe-area-inset-top);
+		background-color: #FFF7F3;
+	}
+
+	.page-scroll {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.page-content {
+		padding-bottom: 40rpx;
+	}
+
+	.nav-bar {
+		height: 116rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 32rpx;
+	}
+
+	.nav-button,
+	.nav-placeholder {
+		width: 76rpx;
+		height: 76rpx;
+	}
+
+	.nav-button {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.nav-title {
+		font-size: 40rpx;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.form-card {
+		margin: 20rpx 32rpx 0;
+		padding: 28rpx;
+		background-color: #FFFFFF;
+		border: 1rpx solid #F5DED5;
+		border-radius: 24rpx;
+	}
+
+	.field-label {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.field-label-space {
+		margin-top: 30rpx;
+	}
+
+	.chip-row {
+		margin-top: 16rpx;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.chip {
+		margin-right: 14rpx;
+		margin-bottom: 12rpx;
+		padding: 12rpx 26rpx;
+		background-color: #FFF7F3;
+		border: 1rpx solid #F0E2DA;
+		border-radius: 24rpx;
+	}
+
+	.chip-active {
+		background-color: #FD5A6B;
+		border-color: #FD5A6B;
+	}
+
+	.chip-text {
+		font-size: 24rpx;
+		color: #8D817B;
+	}
+
+	.chip-text-active {
+		color: #FFFFFF;
+		font-weight: 700;
+	}
+
+	.input {
+		margin-top: 16rpx;
+		height: 92rpx;
+		padding: 0 24rpx;
+		background-color: #FFF7F3;
+		border-radius: 18rpx;
+		font-size: 28rpx;
+	}
+
+	.textarea {
+		margin-top: 16rpx;
+		height: 240rpx;
+		padding: 20rpx 24rpx;
+		background-color: #FFF7F3;
+		border-radius: 18rpx;
+		font-size: 27rpx;
+	}
+
+	.placeholder {
+		font-size: 26rpx;
+		color: #BEB2AC;
+	}
+
+	.count-text {
+		margin-top: 8rpx;
+		font-size: 21rpx;
+		color: #B7A9A1;
+		text-align: right;
+		align-self: flex-end;
+	}
+
+	.bottom-space {
+		height: 40rpx;
+	}
+
+	.submit-bar {
+		padding: 18rpx 32rpx;
+		padding-bottom: calc(18rpx + var(--uni-safe-area-inset-bottom));
+		background-color: #FFFFFF;
+		border-top: 1rpx solid #F5EDE9;
+	}
+
+	.submit-button {
+		height: 92rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FD5A6B;
+		border-radius: 46rpx;
+	}
+
+	.submit-disabled {
+		opacity: 0.6;
+	}
+
+	.submit-text {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #FFFFFF;
+	}
+</style>

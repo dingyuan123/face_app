@@ -1,0 +1,284 @@
+// 消息提醒模块：全局新消息提示音、顶部横幅弹窗（dialogPage）、TabBar 未读角标。
+// 页面通过 service-container 调用；WebSocket 事件由 chat-socket 统一分发到这里。
+import { ChatConversation, ChatConversationListResult, ChatMessageItem, ChatSocketEvent } from '../types/models.uts'
+import { getChatConversations } from './chat-api.uts'
+import { addChatSocketListener } from './chat-socket.uts'
+import { sessionState } from '../state/session-state.uts'
+import * as mockChat from './mock-chat.uts'
+
+const MESSAGES_TAB_INDEX = 3
+let notifierInitialized = false
+let activeConversationId = ''
+let audioContext: InnerAudioContext | null = null
+let bannerPage: UniPage | null = null
+let appInForeground = true
+let pushListenerRegistered = false
+const conversationCache: ChatConversation[] = []
+
+function isMockSession(): boolean {
+  return sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')
+}
+
+// 缓存会话摘要，供横幅展示对方昵称/头像/订单号
+export function rememberChatConversation(conversation: ChatConversation) {
+  for (let i = 0; i < conversationCache.length; i++) {
+    if (conversationCache[i].conversationId == conversation.conversationId) {
+      conversationCache[i] = conversation
+      return
+    }
+  }
+  conversationCache.push(conversation)
+  if (conversationCache.length > 50) {
+    conversationCache.splice(0, conversationCache.length - 50)
+  }
+}
+
+function findCachedConversation(conversationId: string): ChatConversation | null {
+  for (let i = 0; i < conversationCache.length; i++) {
+    if (conversationCache[i].conversationId == conversationId) {
+      return conversationCache[i]
+    }
+  }
+  return null
+}
+
+// App 前后台状态：后台收到新消息时创建系统通知栏本地推送
+export function setAppForeground(foreground: boolean) {
+  appInForeground = foreground
+}
+
+function pushPreview(item: ChatMessageItem): string {
+  if (item.messageType == 'IMAGE') {
+    return item.content.length > 0 ? '[图片] ' + item.content : '[图片]'
+  }
+  return item.content.length > 0 ? item.content : '给你发来一条新消息'
+}
+
+// 后台新消息：手动创建系统通知栏推送（点击跳转会话）
+function createLocalPush(item: ChatMessageItem) {
+  try {
+    const conversation = findCachedConversation(item.conversationId)
+    const title = conversation != null && conversation.peerName.length > 0 ? conversation.peerName : '新消息'
+    uni.createPushMessage({
+      title: title,
+      content: pushPreview(item),
+      icon: '/static/brand/app-logo.png',
+      sound: 'system',
+      category: 'IM',
+      payload: {
+        conversationId: item.conversationId,
+        orderNo: conversation != null ? conversation.orderNo : ''
+      },
+      success: () => {
+        console.log('chat notify push created', item.conversationId)
+      },
+      fail: (error) => {
+        console.log('chat notify push error', error)
+      }
+    })
+  } catch (error) {
+    console.log('chat notify push exception', error)
+  }
+}
+
+// 通知点击：进入对应会话（无会话信息时进消息页）
+function initPushListener() {
+  if (pushListenerRegistered) {
+    return
+  }
+  pushListenerRegistered = true
+  uni.onPushMessage((result: any) => {
+    if (result == null || result.type != 'click') {
+      return
+    }
+    const data = result.data
+    const conversationId = data != null && data['conversationId'] != null ? data['conversationId'].toString() : ''
+    const orderNo = data != null && data['orderNo'] != null ? data['orderNo'].toString() : ''
+    if (conversationId.length == 0) {
+      uni.navigateTo({
+        url: '/pages/messages/messages'
+      })
+      return
+    }
+    uni.navigateTo({
+      url: '/pages/chat/detail?conversationId=' + encodeURIComponent(conversationId) + '&orderNo=' + encodeURIComponent(orderNo)
+    })
+  }, {
+    requestPermission: true
+  })
+}
+
+// 当前正在浏览的会话：该会话的新消息不弹横幅、不响铃
+export function setActiveChatConversation(conversationId: string) {
+  activeConversationId = conversationId
+}
+
+export function clearActiveChatConversation() {
+  activeConversationId = ''
+}
+
+// TabBar 消息角标：汇总未读数，超过 99 显示 99+
+function applyBadge(total: number) {
+  if (total > 0) {
+    uni.setTabBarBadge({
+      index: MESSAGES_TAB_INDEX,
+      text: total > 99 ? '99+' : total.toString()
+    })
+    return
+  }
+  uni.removeTabBarBadge({
+    index: MESSAGES_TAB_INDEX
+  })
+}
+
+export function updateMessageBadge() {
+  // 未登录不请求、不提示：角标只服务已登录用户
+  if (!sessionState.loggedIn) {
+    return
+  }
+  if (isMockSession()) {
+    const result = mockChat.getMockChatConversations()
+    let total = 0
+    for (let i = 0; i < result.items.length; i++) {
+      total = total + result.items[i].unreadCount
+    }
+    applyBadge(total)
+    return
+  }
+  getChatConversations('', 100).then((result: ChatConversationListResult) => {
+    if (!result.ok) {
+      return
+    }
+    let total = 0
+    for (let i = 0; i < result.items.length; i++) {
+      total = total + result.items[i].unreadCount
+      rememberChatConversation(result.items[i])
+    }
+    applyBadge(total)
+  })
+}
+
+function ensureAudioContext(): InnerAudioContext | null {
+  if (audioContext != null) {
+    return audioContext
+  }
+  try {
+    const context = uni.createInnerAudioContext()
+    context.volume = 1
+    context.onPlay(() => {
+      console.log('chat notify audio playing')
+    })
+    context.onError((result: any) => {
+      // 真机静音时看这里的错误码定位：路径/格式/解码问题
+      console.log('chat notify audio error', result.errCode, result.errMsg)
+    })
+    audioContext = context
+    return context
+  } catch (error) {
+    console.log('chat notify audio create error', error)
+    return null
+  }
+}
+
+function playMessageSound() {
+  // 提示音失败不能影响横幅和列表更新
+  try {
+    const context = ensureAudioContext()
+    if (context == null) {
+      console.log('chat notify sound skip: no context')
+      return
+    }
+    context.src = '/static/audio/message-tone.wav'
+    context.play()
+    console.log('chat notify sound requested')
+  } catch (error) {
+    console.log('chat notify sound error', error)
+  }
+}
+
+function closeBannerQuietly() {
+  const page = bannerPage
+  bannerPage = null
+  if (page != null) {
+    uni.closeDialogPage({
+      dialogPage: page,
+      animationType: 'fade-out',
+      animationDuration: 150
+    })
+  }
+}
+
+function showBanner(item: ChatMessageItem) {
+  // 横幅失败只记录，不影响其他提醒
+  try {
+    showBannerUnsafe(item)
+  } catch (error) {
+    console.log('chat notify banner error', error)
+  }
+}
+
+function showBannerUnsafe(item: ChatMessageItem) {
+  closeBannerQuietly()
+  const conversation = findCachedConversation(item.conversationId)
+  const name = conversation != null && conversation.peerName.length > 0 ? conversation.peerName : '新消息'
+  const avatar = conversation != null ? conversation.peerAvatar : ''
+  const orderNo = conversation != null ? conversation.orderNo : ''
+  let text = item.content
+  if (item.messageType == 'IMAGE') {
+    text = item.content.length > 0 ? '[图片] ' + item.content : '[图片]'
+  }
+  const url = '/pages/notify/banner?conversationId=' + encodeURIComponent(item.conversationId) + '&orderNo=' + encodeURIComponent(orderNo) + '&name=' + encodeURIComponent(name) + '&avatar=' + encodeURIComponent(avatar) + '&text=' + encodeURIComponent(text)
+  bannerPage = uni.openDialogPage({
+    url: url,
+    animationType: 'slide-in-top',
+    animationDuration: 250,
+    fail: (result) => {
+      console.log('chat notify banner open fail', result)
+    }
+  })
+  console.log('chat notify banner open', item.conversationId)
+}
+
+function onSocketEvent(event: ChatSocketEvent) {
+  try {
+    handleMessageEvent(event)
+  } catch (error) {
+    console.log('chat notify event error', event.kind, error)
+  }
+}
+
+function handleMessageEvent(event: ChatSocketEvent) {
+  if (event.kind == 'message.created' && event.item != null) {
+    const item = event.item
+    // 刷新角标
+    updateMessageBadge()
+    if (item.isSelf) {
+      return
+    }
+    // 正在该会话中浏览时不提醒，避免自己刷屏
+    if (item.conversationId == activeConversationId) {
+      return
+    }
+    if (!appInForeground) {
+      // App 在后台：创建系统通知栏本地推送，点击通知直达会话
+      createLocalPush(item)
+      return
+    }
+    playMessageSound()
+    showBanner(item)
+    return
+  }
+  if (event.kind == 'read.updated') {
+    updateMessageBadge()
+  }
+}
+
+// 全局初始化：应用启动时调用一次，监听消息广播
+export function initMessageNotifier() {
+  if (notifierInitialized) {
+    return
+  }
+  notifierInitialized = true
+  addChatSocketListener(onSocketEvent)
+  initPushListener()
+}

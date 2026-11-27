@@ -1,0 +1,177 @@
+import {
+  NewsArticle,
+  NewsArticleListResult,
+  NewsCategoryItem,
+  NewsCategoryListResult,
+  NewsDetail,
+  NewsDetailResult,
+  NewsRecommendation
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestGetOptionalAuth,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  return display.length > 0 ? display : stringValue(media, 'content_url')
+}
+
+function firstCategory(data: any): string {
+  const codes = data == null ? null : data['category_codes']
+  if (codes != null && codes.length > 0) {
+    return codes[0].toString()
+  }
+  return ''
+}
+
+function coverUrl(data: any): string {
+  const media = data == null ? null : data['cover_media']
+  const url = mediaUrl(media)
+  return url.length > 0 ? url : stringValue(data, 'cover_url')
+}
+
+function hasVideo(data: any): boolean {
+  const attachments = data == null ? null : data['attachments']
+  if (attachments == null) {
+    return false
+  }
+  for (let i = 0; i < attachments.length; i++) {
+    if (stringValue(attachments[i], 'type') == 'VIDEO') {
+      return true
+    }
+  }
+  return false
+}
+
+function mapArticle(data: any): NewsArticle {
+  return {
+    id: stringValue(data, 'news_id'),
+    title: stringValue(data, 'title'),
+    summary: stringValue(data, 'summary'),
+    category: firstCategory(data),
+    coverImage: coverUrl(data),
+    readCount: numberValue(data, 'view_count'),
+    publishedAt: stringValue(data, 'published_at').length > 0 ? stringValue(data, 'published_at') : stringValue(data, 'created_at'),
+    isVideo: hasVideo(data)
+  }
+}
+
+function mapCategory(data: any): NewsCategoryItem {
+  return {
+    code: stringValue(data, 'code'),
+    name: stringValue(data, 'name'),
+    sortOrder: numberValue(data, 'sort_order')
+  }
+}
+
+function listItems(data: any): any {
+  if (data == null) {
+    return null
+  }
+  if (data['length'] != null) {
+    return data
+  }
+  return data['items']
+}
+
+function recommendationFrom(data: any): NewsRecommendation {
+  const mounts = data == null ? null : data['mounts']
+  if (mounts != null) {
+    for (let i = 0; i < mounts.length; i++) {
+      const mount = mounts[i]
+      const mountType = stringValue(mount, 'mount_type')
+      if (mountType == 'SERVICE' || mountType == 'PROVIDER') {
+        return {
+          title: stringValue(mount, 'title'),
+          subtitle: stringValue(mount, 'subtitle'),
+          price: '',
+          serviceId: stringValue(mount, 'target_public_id')
+        }
+      }
+    }
+  }
+  return {
+    title: '相关服务',
+    subtitle: '点击查看更多服务信息',
+    price: '',
+    serviceId: ''
+  }
+}
+
+function mapDetail(data: any): NewsDetail {
+  const body = stringValue(data, 'body')
+  const summary = stringValue(data, 'summary')
+  return {
+    id: stringValue(data, 'news_id'),
+    title: stringValue(data, 'title'),
+    subtitle: summary,
+    category: firstCategory(data),
+    author: stringValue(data, 'author').length > 0 ? stringValue(data, 'author') : stringValue(data, 'source_name'),
+    authorAvatar: '/static/avatars/platform.png',
+    verified: false,
+    publishedAt: stringValue(data, 'published_at').length > 0 ? stringValue(data, 'published_at') : stringValue(data, 'created_at'),
+    readTime: '阅读约 3 分钟',
+    coverImage: coverUrl(data),
+    intro: body.length > 0 ? body : summary,
+    sectionTitle: '资讯内容',
+    sectionDescription: body.length > 0 ? body : summary,
+    recommendation: recommendationFrom(data),
+    outro: stringValue(data, 'source_name').length > 0 ? '本文来源：' + stringValue(data, 'source_name') : '感谢阅读本次资讯'
+  }
+}
+
+export function getNewsCategories(): Promise<NewsCategoryListResult> {
+  return requestGetOptionalAuth('/news/categories/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'NEWS_CATEGORIES_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body))
+    const items: NewsCategoryItem[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapCategory(source[i]))
+      }
+    }
+    return { ok: true, code: 'NEWS_CATEGORIES_LOADED', message: '资讯类目已加载', items: items }
+  })
+}
+
+export function getPublicNews(categoryCode: string, page: number, pageSize: number): Promise<NewsArticleListResult> {
+  let path = '/news/?page=' + page.toString() + '&page_size=' + pageSize.toString()
+  if (categoryCode.length > 0) {
+    path += '&category_code=' + encodeURIComponent(categoryCode)
+  }
+  return requestGetOptionalAuth(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'NEWS_LIST_FAILED', message: businessMessage(result), items: [] }
+    }
+    const source = listItems(payload(result.body))
+    const items: NewsArticle[] = []
+    if (source != null) {
+      for (let i = 0; i < source.length; i++) {
+        items.push(mapArticle(source[i]))
+      }
+    }
+    return { ok: true, code: 'NEWS_LIST_LOADED', message: '资讯已加载', items: items }
+  })
+}
+
+export function getPublicNewsDetail(newsId: string): Promise<NewsDetailResult> {
+  return requestGetOptionalAuth('/news/' + encodeURIComponent(newsId) + '/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'NEWS_DETAIL_FAILED', message: businessMessage(result), detail: null }
+    }
+    return { ok: true, code: 'NEWS_DETAIL_LOADED', message: '资讯详情已加载', detail: mapDetail(payload(result.body)) }
+  })
+}

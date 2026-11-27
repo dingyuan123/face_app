@@ -2,23 +2,35 @@
 	<view class="page">
 		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
 			<view class="page-content">
+			<view v-if="loading" class="skeleton-mask">
+			<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
+			<skeleton-block width="100%" height="320rpx" radius="24rpx" marginTop="28rpx"></skeleton-block>
+			<skeleton-block width="100%" height="220rpx" radius="24rpx" marginTop="24rpx"></skeleton-block>
+			<skeleton-block width="420rpx" height="36rpx" marginTop="28rpx"></skeleton-block>
+			</view>
+				<view v-if="loadError.length > 0" class="load-error">
+					<text class="load-error-text">{{ loadError }}</text>
+					<view class="retry-button" @click="refreshProvider">
+						<text class="retry-text">重新加载</text>
+					</view>
+				</view>
 				<view class="gallery">
 					<swiper class="gallery-swiper" :current="currentMedia" :circular="true" @change="onMediaChange">
 						<swiper-item v-for="(image, index) in provider.galleryImages" :key="index">
-							<image class="gallery-image" :src="image" mode="aspectFill"></image>
+							<image class="gallery-image" :src="image" mode="aspectFill" @click="previewGallery(index)"></image>
 						</swiper-item>
 					</swiper>
 					<view class="gallery-mask"></view>
 					<view class="gallery-topbar">
 						<view class="circle-button" @click="goBack">
-							<text class="circle-icon">‹</text>
+							<image class="ui-icon" src="/static/ui/icon-back-white.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 						</view>
 						<view class="gallery-title">
 							<text class="gallery-title-text">{{ provider.themeTitle }}</text>
 							<text class="gallery-subtitle">{{ provider.subtitle }}</text>
 						</view>
 						<view class="circle-button" @click="shareProvider">
-							<text class="circle-icon">↑</text>
+							<image class="ui-icon" src="/static/ui/icon-share-arrow.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 						</view>
 					</view>
 					<view class="gallery-dots">
@@ -34,28 +46,29 @@
 				<view class="profile-card">
 					<view class="profile-head">
 						<view class="avatar-wrap">
-							<image class="provider-avatar" :src="provider.avatar" mode="aspectFill"></image>
-							<view class="verified-check">
-								<text class="verified-check-text">✓</text>
+							<app-image class="provider-avatar" :src="provider.avatar" mode="aspectFill"></app-image>
+							<view v-if="provider.verified" class="verified-check">
+								<image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 							</view>
 						</view>
 						<view class="profile-main">
 							<text class="provider-name">{{ provider.providerName }}</text>
-							<view class="verified-pill">
-								<text class="verified-pill-text">✓ 实名认证</text>
+							<view v-if="provider.verified" class="verified-pill">
+								<image class="verified-icon-image" src="/static/provider-detail/icon-verified.png" mode="aspectFit"></image>
+								<text class="verified-pill-text">实名认证</text>
 							</view>
-							<text class="provider-meta">{{ provider.age }} 岁 · {{ provider.city }} · {{ provider.distance }}</text>
+							<text class="provider-meta">{{ providerMeta(provider) }}</text>
 						</view>
 					</view>
 					<text class="provider-bio">{{ provider.bio }}</text>
 					<view class="profile-actions">
-						<view class="profile-action follow" @click="followProvider">
-							<text class="action-icon">＋</text>
-							<text class="action-label">关注</text>
+						<view class="profile-action follow-action" :class="provider.followed ? 'follow-action-active' : ''" @click="followProvider">
+							<image class="action-icon-image" :src="provider.followed ? '/static/provider-detail/icon-followed.png' : '/static/provider-detail/icon-follow.png'" mode="aspectFit"></image>
+							<text class="action-label" :class="provider.followed ? 'follow-label-active' : 'follow-label'">{{ provider.followed ? '已关注' : '关注' }}</text>
 						</view>
-						<view class="profile-action favorite profile-action-gap" @click="favoriteProvider">
-							<image class="action-icon-image favorite-action-icon" :src="favorited ? '/static/search/heart-filled.png' : '/static/search/heart-outline.png'" mode="aspectFit"></image>
-							<text class="action-label favorite-action-label">收藏</text>
+						<view class="profile-action favorite-action profile-action-gap" :class="provider.favorited ? 'favorite-action-active' : ''" @click="favoriteProvider">
+							<image class="action-icon-image" :src="provider.favorited ? '/static/provider-detail/icon-favorited.png' : '/static/provider-detail/icon-favorite.png'" mode="aspectFit"></image>
+							<text class="action-label favorite-action-label">{{ provider.favorited ? '已收藏' : '收藏' }}</text>
 						</view>
 					</view>
 				</view>
@@ -68,7 +81,7 @@
 				></segment-tabs>
 
 				<view v-if="activeTab == ('服务 ' + provider.serviceCount)" class="service-list">
-					<view v-for="service in provider.services" :key="service.id" class="service-card" @click="openService(service.id)">
+					<view v-for="service in provider.services" :key="service.id" class="service-card" @click="openService(service)">
 						<image class="service-cover" :src="service.coverImage" mode="aspectFill"></image>
 						<view class="service-main">
 							<text class="service-title">{{ service.title }}</text>
@@ -92,7 +105,7 @@
 							<text class="moment-description">{{ moment.description }}</text>
 							<view class="moment-meta-row">
 								<text class="moment-meta">{{ moment.publishedAt }} · {{ moment.location }}</text>
-								<text class="moment-count">♡ {{ moment.likeCount }}</text>
+								<view class="moment-count"><image class="moment-like-icon" src="/static/provider-detail/icon-favorite.png" mode="aspectFit"></image><text class="moment-like-count">{{ moment.likeCount }}</text></view>
 							</view>
 						</view>
 					</view>
@@ -104,11 +117,11 @@
 
 		<view class="booking-bar">
 			<view class="booking-price">
-				<text class="booking-price-value">¥45</text>
-				<text class="booking-price-unit">起 / 小时</text>
+				<text class="booking-price-value">{{ provider.startingPrice }}</text>
+				<text class="booking-price-unit">{{ provider.availabilityCount > 0 ? '可约 ' + provider.availabilityCount + ' 个时段' : '价格参考' }}</text>
 			</view>
-			<view class="booking-button" @click="bookProvider">
-				<text class="booking-button-icon">▣</text>
+			<view class="booking-button" :class="provider.services.length == 0 ? 'booking-button-disabled' : ''" @click="bookProvider">
+				<image class="booking-button-icon-image" src="/static/provider-detail/icon-calendar.png" mode="aspectFit"></image>
 				<text class="booking-button-text">立即预约</text>
 			</view>
 		</view>
@@ -116,35 +129,212 @@
 </template>
 
 <script setup lang="uts">
+	import AppImage from '../../components/app-image.uvue'
+	import SkeletonBlock from '../../components/skeleton-block.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
-	import { getProviderDetail } from '../../services/service-container.uts'
-	import type { ProviderDetail } from '../../types/models.uts'
-	import { sessionState } from '../../state/session-state.uts'
+	import {
+		getProviderAvailability,
+		getProviderDetail,
+		getProviderPublicReviews,
+		setFavoriteTarget,
+		setUserFollowing
+	} from '../../services/service-container.uts'
+	import type {
+		ProviderAvailabilityListResult,
+		ProviderDetail,
+		ProviderServiceItem,
+		ProviderPublicDetailResult,
+		ProviderReviewListResult,
+		FavoriteActionResult,
+		FollowActionResult
+	} from '../../types/models.uts'
 	import { PROVIDER_DETAIL_ROUTE, requireAccount } from '../../router/route-guard.uts'
 
-	const provider = ref<ProviderDetail>(getProviderDetail('provider-001'))
-	const activeTab = ref('服务 3')
+	function emptyProviderDetail(): ProviderDetail {
+		return {
+			id: '',
+			providerName: '',
+			avatar: '',
+			themeTitle: '',
+			subtitle: '',
+			bio: '',
+			age: 0,
+			city: '',
+			distance: '',
+			verified: false,
+			categoryLabel: '综合',
+			followerCount: 0,
+			favoriteCount: 0,
+			rating: 0,
+			reviewCount: 0,
+			availabilityCount: 0,
+			startingPrice: '价格待定',
+			followed: false,
+			favorited: false,
+			galleryImages: [],
+			momentCount: 0,
+			serviceCount: 0,
+			services: [],
+			moments: [],
+			reviews: []
+		}
+	}
+
+	const provider = ref<ProviderDetail>(emptyProviderDetail())
+	const activeTab = ref('服务 0')
 	const currentMedia = ref(0)
-	const favorited = ref(false)
-	const providerId = ref('provider-001')
+	const providerId = ref('')
+	const loading = ref(false)
+	const loadError = ref('')
+	const socialBusy = ref(false)
+	const fallbackVerified = ref(false)
+	const fallbackDistance = ref('')
+	const fallbackCategory = ref('')
+	let pageDestroyed = false
 
 	onLoad((options) => {
+		if (options == null) {
+			return
+		}
 		const id = options['providerId'] as string
 		if (id != null && id.length > 0) {
 			providerId.value = decodeURIComponent(id)
 		}
-		provider.value = getProviderDetail(providerId.value)
-		if (provider.value != null) {
-			activeTab.value = '服务 ' + provider.value.serviceCount
+		const verified = options['verified'] as string
+		if (verified == '1' || verified == 'true') {
+			fallbackVerified.value = true
 		}
+		const distance = options['distance'] as string
+		if (distance != null && distance.length > 0) {
+			fallbackDistance.value = decodeURIComponent(distance)
+		}
+		const category = options['categoryName'] as string
+		if (category != null && category.length > 0) {
+			fallbackCategory.value = decodeURIComponent(category)
+		}
+		refreshProvider()
+	})
+
+	function refreshProvider() {
+		if (providerId.value.length == 0) {
+			loadError.value = '缺少服务者标识'
+			return
+		}
+		loading.value = true
+		loadError.value = ''
+		getProviderDetail(providerId.value).then((result: ProviderPublicDetailResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			loading.value = false
+			if (!result.ok || result.provider == null) {
+				loadError.value = result.message
+				provider.value = emptyProviderDetail()
+				return
+			}
+			const loaded = result.provider as ProviderDetail
+			if (!loaded.verified && fallbackVerified.value) {
+				loaded.verified = true
+			}
+			if (loaded.distance.length == 0 && fallbackDistance.value.length > 0) {
+				loaded.distance = fallbackDistance.value
+			}
+			if (fallbackCategory.value.length > 0) {
+				loaded.categoryLabel = fallbackCategory.value
+			}
+			provider.value = loaded
+			activeTab.value = '服务 ' + loaded.serviceCount.toString()
+			loadReviews()
+		})
+	}
+
+	function loadReviews() {
+		getProviderPublicReviews(providerId.value).then((result: ProviderReviewListResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			if (result.ok) {
+				const current = provider.value
+				current.reviews = result.items
+				if (result.reviewCount > 0) {
+					current.reviewCount = result.reviewCount
+				}
+				if (result.rating > 0) {
+					current.rating = result.rating
+				}
+				provider.value = current
+			}
+			loadAvailability()
+		})
+	}
+
+	function loadAvailability() {
+		getProviderAvailability(providerId.value).then((result: ProviderAvailabilityListResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			if (result.ok) {
+				const current = provider.value
+				current.availabilityCount = result.items.length
+				provider.value = current
+			}
+		})
+	}
+
+	onUnload(() => {
+		pageDestroyed = true
 	})
 
 	function onMediaChange(event: any) {
 		currentMedia.value = event.detail.current
 	}
 
+	// 点击相册图放大预览（支持左右滑动查看全部照片）
+	function previewGallery(index: number) {
+		const source = provider.value.galleryImages
+		const urls: string[] = []
+		let current = 0
+		for (let i = 0; i < source.length; i++) {
+			if (source[i].length == 0) {
+				continue
+			}
+			if (i == index) {
+				current = urls.length
+			}
+			urls.push(source[i])
+		}
+		if (urls.length == 0) {
+			return
+		}
+		uni.previewImage({
+			urls: urls,
+			current: current
+		})
+	}
+
 	function changeTab(tab: string) {
 		activeTab.value = tab
+	}
+
+	function providerMeta(item: ProviderDetail): string {
+		const parts: string[] = []
+		if (item.age > 0) {
+			parts.push(item.age.toString() + ' 岁')
+		}
+		if (item.city.length > 0) {
+			parts.push(item.city)
+		}
+		if (item.distance.length > 0) {
+			parts.push(item.distance)
+		}
+		return parts.join(' · ')
+	}
+
+	function providerInitial(name: string): string {
+		if (name.length == 0) {
+			return '用'
+		}
+		return name.substring(0, 1)
 	}
 
 	function goBack() {
@@ -166,42 +356,136 @@
 		})
 	}
 
+	// 显式构造新对象再赋值：同引用修改/赋值在部分平台不触发渲染
+	function providerSnapshot(source: ProviderDetail): ProviderDetail {
+		return {
+			id: source.id,
+			providerName: source.providerName,
+			avatar: source.avatar,
+			themeTitle: source.themeTitle,
+			subtitle: source.subtitle,
+			bio: source.bio,
+			age: source.age,
+			city: source.city,
+			distance: source.distance,
+			verified: source.verified,
+			categoryLabel: source.categoryLabel,
+			followerCount: source.followerCount,
+			favoriteCount: source.favoriteCount,
+			rating: source.rating,
+			reviewCount: source.reviewCount,
+			availabilityCount: source.availabilityCount,
+			startingPrice: source.startingPrice,
+			followed: source.followed,
+			favorited: source.favorited,
+			galleryImages: source.galleryImages,
+			momentCount: source.momentCount,
+			serviceCount: source.serviceCount,
+			services: source.services,
+			moments: source.moments,
+			reviews: source.reviews
+		}
+	}
+
 	function followProvider() {
+		if (socialBusy.value || providerId.value.length == 0) {
+			return
+		}
 		if (!requireAccount('follow-provider', PROVIDER_DETAIL_ROUTE, providerId.value)) {
 			return
 		}
-		uni.showToast({
-			title: '已关注（开发 Mock）',
-			position: 'bottom',
-			icon: 'success'
+		const next = !provider.value.followed
+		socialBusy.value = true
+		setUserFollowing(providerId.value, next).then((result: FollowActionResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			socialBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const current = providerSnapshot(provider.value)
+			current.followed = result.isFollowing
+			current.followerCount = current.followerCount + (result.isFollowing ? 1 : -1)
+			if (current.followerCount < 0) {
+				current.followerCount = 0
+			}
+			provider.value = current
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
 	}
 
 	function favoriteProvider() {
+		if (socialBusy.value || providerId.value.length == 0) {
+			return
+		}
 		if (!requireAccount('favorite-provider', PROVIDER_DETAIL_ROUTE, providerId.value)) {
 			return
 		}
-		uni.showToast({
-			title: '已收藏（开发 Mock）',
-			position: 'bottom',
-			icon: 'success'
+		const next = !provider.value.favorited
+		socialBusy.value = true
+		setFavoriteTarget('PROVIDER', providerId.value, next).then((result: FavoriteActionResult) => {
+			if (pageDestroyed) {
+				return
+			}
+			socialBusy.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const current = providerSnapshot(provider.value)
+			current.favorited = result.isFavorited
+			current.favoriteCount = current.favoriteCount + (result.isFavorited ? 1 : -1)
+			if (current.favoriteCount < 0) {
+				current.favoriteCount = 0
+			}
+			provider.value = current
+			uni.showToast({
+				title: result.message,
+				position: 'bottom',
+				icon: 'success'
+			})
 		})
 	}
 
-	function openService(id: string) {
+	function openService(service: ProviderServiceItem) {
+		if (service.id.length == 0) {
+			return
+		}
 		uni.navigateTo({
-			url: '/pages/service/detail?serviceId=' + encodeURIComponent(id)
+			url: '/pages/service/detail?serviceId=' + encodeURIComponent(service.id) + '&providerId=' + encodeURIComponent(providerId.value) + '&serviceVersion=' + service.version.toString() + '&servicePrice=' + encodeURIComponent(service.price) + '&serviceTitle=' + encodeURIComponent(service.title) + '&serviceDuration=' + encodeURIComponent(service.duration) + '&serviceFormat=' + encodeURIComponent(service.format) + '&providerName=' + encodeURIComponent(provider.value.providerName) + '&providerAvatar=' + encodeURIComponent(provider.value.avatar)
 		})
 	}
 
 	function openMoment(id: string) {
 		uni.navigateTo({
-			url: '/pages/moment/detail?momentId=' + encodeURIComponent(id)
+			url: '/pages/moment/detail?momentId=' + encodeURIComponent(id) + '&tab=RECOMMENDED&sort=NEWEST'
 		})
 	}
 
 	function bookProvider() {
-		openService(provider.value.services[0].id)
+		if (provider.value.services.length == 0) {
+			uni.showToast({
+				title: '暂无可预约服务',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		openService(provider.value.services[0])
 	}
 </script>
 
@@ -220,6 +504,16 @@
 
 	.page-content {
 		padding-bottom: 96px;
+	}
+
+	.load-error {
+		padding: 16px 20px;
+		background-color: #FFF1F2;
+	}
+
+	.load-error-text {
+		font-size: 13px;
+		color: #B42318;
 	}
 
 	.gallery {
@@ -366,10 +660,18 @@
 
 	.verified-pill {
 		align-self: flex-start;
+		flex-direction: row;
+		align-items: center;
 		margin-top: 7px;
 		padding: 5px 9px;
 		background-color: #FFC768;
 		border-radius: 999px;
+	}
+
+	.verified-icon-image {
+		width: 14px;
+		height: 14px;
+		margin-right: 4px;
 	}
 
 	.verified-pill-text {
@@ -409,18 +711,24 @@
 		margin-left: 12px;
 	}
 
-	.follow {
+	.follow-action {
 		background-color: $facetof-color-primary;
-	}
-
-	.favorite {
 		border: 1px solid $facetof-color-primary;
 	}
 
-	.action-icon {
-		margin-right: 7px;
-		font-size: 18px;
-		color: #FFFFFF;
+	.follow-action-active {
+		background-color: #F1F1F1;
+		border-color: #F1F1F1;
+	}
+
+	.favorite-action {
+		background-color: #FFFFFF;
+		border: 1px solid #FFD1D8;
+	}
+
+	.favorite-action-active {
+		background-color: #FFF0F3;
+		border-color: #FFD1D8;
 	}
 
 	.action-icon-image {
@@ -429,14 +737,17 @@
 		margin-right: 7px;
 	}
 
-	.favorite-action-icon {
-		color: $facetof-color-primary;
-	}
-
 	.action-label {
 		font-size: 16px;
 		font-weight: 700;
+	}
+
+	.follow-label {
 		color: #FFFFFF;
+	}
+
+	.follow-label-active {
+		color: #777777;
 	}
 
 	.favorite-action-label {
@@ -550,8 +861,114 @@
 		margin-top: 11px;
 	}
 
-	.moment-meta,
+	.moment-meta {
+		font-size: 10px;
+		color: #A1958F;
+	}
+
 	.moment-count {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.moment-like-icon {
+		width: 13px;
+		height: 13px;
+		margin-right: 3px;
+	}
+
+	.moment-like-count {
+		font-size: 10px;
+		color: #A1958F;
+	}
+
+	.review-section {
+		margin: 18px $facetof-space-page 0;
+		padding: 16px;
+		background-color: #FFFFFF;
+		border: 1px solid #F5DED5;
+		border-radius: 17px;
+	}
+
+	.review-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.review-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.review-summary {
+		font-size: 12px;
+		color: #8D817B;
+	}
+
+	.review-empty {
+		padding: 22px 0 10px;
+		align-items: center;
+	}
+
+	.review-empty-text {
+		font-size: 13px;
+		color: #8D817B;
+	}
+
+	.review-card {
+		flex-direction: row;
+		margin-top: 16px;
+	}
+
+	.review-avatar {
+		width: 38px;
+		height: 38px;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(253, 90, 107, 0.12);
+		border-radius: 50%;
+	}
+
+	.review-avatar-text {
+		font-size: 15px;
+		font-weight: 700;
+		color: $facetof-color-primary;
+	}
+
+	.review-main {
+		flex: 1;
+		margin-left: 11px;
+	}
+
+	.review-name-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.review-name {
+		font-size: 14px;
+		font-weight: 700;
+		color: #253047;
+	}
+
+	.review-rating {
+		font-size: 12px;
+		font-weight: 700;
+		color: $facetof-color-primary;
+	}
+
+	.review-content {
+		margin-top: 6px;
+		font-size: 13px;
+		line-height: 19px;
+		color: #333A48;
+	}
+
+	.review-time {
+		margin-top: 6px;
 		font-size: 10px;
 		color: #A1958F;
 	}
@@ -596,10 +1013,14 @@
 		border-radius: 15px;
 	}
 
-	.booking-button-icon {
+	.booking-button-disabled {
+		background-color: #C9BFBB;
+	}
+
+	.booking-button-icon-image {
+		width: 21px;
+		height: 21px;
 		margin-right: 8px;
-		font-size: 19px;
-		color: #FFFFFF;
 	}
 
 	.booking-button-text {
@@ -610,5 +1031,29 @@
 
 	.bottom-space {
 		height: 10px;
+	}
+
+	.skeleton-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		padding: 200rpx 40rpx;
+		flex-direction: column;
+		background-color: #FFF7F3;
+	}
+
+	.retry-button {
+		margin-top: 24rpx;
+		padding: 18rpx 60rpx;
+		background-color: #FD5A6B;
+		border-radius: 36rpx;
+	}
+
+	.retry-text {
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #FFFFFF;
 	}
 </style>

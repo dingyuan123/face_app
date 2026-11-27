@@ -1,0 +1,702 @@
+import {
+  BookingOrderResult,
+  OrderDetail,
+  OrderDetailLoadResult,
+  OrderListItem,
+  OrderListLoadResult,
+  OrderSummaryData,
+  OrderSummaryResult,
+  OrderQuoteData,
+  OrderQuoteResult,
+  ProviderOrderActionResult,
+  ProviderOrderDetail,
+  ProviderOrderDetailLoadResult,
+  ProviderOrderItem,
+  ProviderOrderListResult,
+  ProviderOrderTimelineItem
+} from '../types/models.uts'
+import {
+  businessCode,
+  businessMessage,
+  numberValue,
+  payload,
+  requestGet,
+  requestPost,
+  stringValue,
+  HttpResult
+} from './api-client.uts'
+import { getAccessToken } from '../state/session-state.uts'
+
+function pad(value: number): string {
+  return value < 10 ? '0' + value.toString() : value.toString()
+}
+
+function apiTime(value: string): string {
+  if (value.length == 0) {
+    return ''
+  }
+  const date = new Date(value)
+  return pad(date.getHours()) + ':' + pad(date.getMinutes())
+}
+
+function apiDate(value: string): string {
+  if (value.length == 0) {
+    return ''
+  }
+  const date = new Date(value)
+  return date.getFullYear().toString() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+}
+
+function mediaUrl(media: any): string {
+  if (media == null) {
+    return ''
+  }
+  const display = stringValue(media, 'display_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  return value
+}
+
+function serviceCover(service: any): string {
+  return mediaUrl(service == null ? null : service['cover_media'])
+}
+
+function serviceProviderName(service: any): string {
+  const provider = service == null ? null : service['provider']
+  return stringValue(provider, 'nickname').length > 0 ? stringValue(provider, 'nickname') : '服务者'
+}
+
+function firstObject(data: any, keys: string[]): any {
+  if (data == null) {
+    return null
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const value = data[keys[i]]
+    if (value != null) {
+      return value
+    }
+  }
+  return null
+}
+
+function participant(data: any, key: string): any {
+  const participants = firstObject(data, ['participants', 'parties', 'meeting_parties'])
+  if (participants != null) {
+    const value = participants[key]
+    if (value != null) {
+      return value
+    }
+  }
+  return firstObject(data, [key, key + '_party', key + '_user'])
+}
+
+function participantName(value: any, fallback: string): string {
+  const name = stringValue(value, 'nickname')
+  if (name.length > 0) {
+    return name
+  }
+  const displayName = stringValue(value, 'display_name')
+  return displayName.length > 0 ? displayName : fallback
+}
+
+function participantAvatar(value: any): string {
+  return mediaUrl(value == null ? null : value['avatar_media'])
+}
+
+function participantVerified(value: any): boolean {
+  const verification = value == null ? null : value['verification']
+  const status = stringValue(verification, 'real_name_status')
+  return status == 'PASSED' || status == 'APPROVED' || status == 'MOCK_PASSED'
+}
+
+function participantPhone(value: any): string {
+  const masked = stringValue(value, 'phone_masked')
+  if (masked.length > 0) {
+    return masked
+  }
+  const display = stringValue(value, 'phone_display')
+  return display.length > 0 ? display : stringValue(value, 'phone')
+}
+
+function mapTimeline(data: any): OrderTimelineItem[] {
+  const progress = firstObject(data, ['progress'])
+  const source = firstObject(progress, ['timeline', 'events', 'history', 'status_history'])
+  const fallbackSource = firstObject(data, ['timeline', 'events', 'history', 'status_history'])
+  const timelineSource = source == null ? fallbackSource : source
+  const items: OrderTimelineItem[] = []
+  if (timelineSource == null) {
+    return items
+  }
+  const currentStatus = stringValue(progress, 'current_status')
+  for (let i = 0; i < timelineSource.length; i++) {
+    const event = timelineSource[i]
+    const status = stringValue(event, 'status')
+    const eventType = stringValue(event, 'event_type')
+    const title = stringValue(event, 'status_text').length > 0 ? stringValue(event, 'status_text') : stringValue(event, 'title')
+    items.push({
+      title: title.length > 0 ? title : eventType,
+      description: stringValue(event, 'reason').length > 0 ? stringValue(event, 'reason') : stringValue(event, 'description'),
+      time: stringValue(event, 'occurred_at').length > 0 ? stringValue(event, 'occurred_at') : stringValue(event, 'created_at'),
+      state: status == currentStatus || i == timelineSource.length - 1 ? 'current' : 'done'
+    })
+  }
+  return items
+}
+
+function failedOrder(message: string, code: string): BookingOrderResult {
+  return {
+    ok: false,
+    code: code,
+    message: message,
+    orderNo: '',
+    status: '',
+    version: 0,
+    payableAmountMinor: 0,
+    paymentNo: '',
+    paymentAction: 'NONE',
+    paymentPayload: null
+  }
+}
+
+function mapOrder(data: any): BookingOrderResult {
+  const source = data != null && data['order'] != null ? data['order'] : data
+  const price = source == null ? null : source['price']
+  return {
+    ok: true,
+    code: 'BOOKING_ORDER_READY',
+    message: '订单已处理',
+    orderNo: stringValue(source, 'order_no'),
+    status: stringValue(source, 'status'),
+    version: numberValue(source, 'version'),
+    payableAmountMinor: numberValue(price, 'payable_amount_minor'),
+    paymentNo: '',
+    paymentAction: 'NONE',
+    paymentPayload: null
+  }
+}
+
+let orderRequestSeq = 0
+
+function quoteSeq(): number {
+  orderRequestSeq = orderRequestSeq + 1
+  return orderRequestSeq
+}
+
+function mapQuote(data: any): OrderQuoteData {
+  let discountName = ''
+  const discounts = data['discounts']
+  if (discounts != null) {
+    for (let i = 0; i < discounts.length; i++) {
+      const name = stringValue(discounts[i], 'name')
+      if (name.length > 0) {
+        discountName = name
+        break
+      }
+    }
+  }
+  return {
+    currency: stringValue(data, 'currency'),
+    hourlyAmountMinor: numberValue(data, 'hourly_amount_minor'),
+    bookingUnitCount: numberValue(data, 'booking_unit_count'),
+    originalAmountMinor: numberValue(data, 'original_amount_minor'),
+    discountAmountMinor: numberValue(data, 'discount_amount_minor'),
+    discountName: discountName,
+    platformFeeAmountMinor: numberValue(data, 'platform_fee_amount_minor'),
+    payableAmountMinor: numberValue(data, 'payable_amount_minor'),
+    payableDisplay: stringValue(data, 'payable_display'),
+    serviceVersion: numberValue(data, 'service_version'),
+    slotVersion: numberValue(data, 'slot_version')
+  }
+}
+
+// 订单优惠券摘要（OrderResponse.coupon；未用券时为空）
+function orderCouponName(data: any, discountMinor: number): string {
+  const coupon = data == null ? null : data['coupon']
+  const name = stringValue(coupon, 'coupon_name')
+  if (name.length > 0) {
+    return name
+  }
+  return discountMinor > 0 ? '优惠抵扣' : ''
+}
+
+function orderDiscountLabel(data: any): string {
+  const discount = numberValue(data['price'], 'discount_amount_minor')
+  return discount > 0 ? '-¥' + moneyFromOrder(data, 'discount_amount_minor') : ''
+}
+
+function orderOriginalLabel(data: any): string {
+  return '¥' + moneyFromOrder(data, 'original_amount_minor')
+}
+
+function orderStatusText(status: string, fallback: string): string {
+  if (status == 'PENDING_PAYMENT') {
+    return '待支付'
+  }
+  if (status == 'PENDING_ACCEPTANCE' || status == 'PENDING_ACCEPT') {
+    return '待接单'
+  }
+  if (status == 'PENDING_FULFILLMENT' || status == 'PENDING_SERVICE') {
+    return '待履约'
+  }
+  if (status == 'IN_PROGRESS' || status == 'IN_SERVICE') {
+    return '进行中'
+  }
+  if (status == 'PENDING_CONFIRM') {
+    return '待确认'
+  }
+  if (status == 'PENDING_REVIEW') {
+    return '待评价'
+  }
+  if (status == 'COMPLETED') {
+    return '已完成'
+  }
+  if (status == 'CANCELLED') {
+    return '已取消'
+  }
+  return fallback.length > 0 ? fallback : status
+}
+
+function orderActionLabel(currentStatus: string, reviewStatus: string): string {
+  if (currentStatus == 'PENDING_PAYMENT') {
+    return '去支付'
+  }
+  if (currentStatus == 'COMPLETED' && reviewStatus == 'NOT_REVIEWED') {
+    return '去评价'
+  }
+  return '查看详情'
+}
+
+function orderStatusDescription(status: string, rejectReason: string): string {
+  if (rejectReason.length > 0) {
+    return rejectReason
+  }
+  if (status == 'PENDING_PAYMENT') {
+    return '订单待付款，请完成支付'
+  }
+  if (status == 'PENDING_ACCEPTANCE' || status == 'PENDING_ACCEPT') {
+    return '已提交预约，等待服务者接单'
+  }
+  if (status == 'PENDING_FULFILLMENT' || status == 'PENDING_SERVICE') {
+    return '服务者已接单，等待开始履约'
+  }
+  if (status == 'IN_PROGRESS' || status == 'IN_SERVICE') {
+    return '服务进行中，完成后请确认订单'
+  }
+  if (status == 'PENDING_CONFIRM') {
+    return '服务已完成，请确认本次服务'
+  }
+  if (status == 'PENDING_REVIEW') {
+    return '服务已完成，欢迎提交评价'
+  }
+  if (status == 'COMPLETED') {
+    return '本次服务已完成，感谢你的信任'
+  }
+  if (status == 'CANCELLED') {
+    return '订单已取消'
+  }
+  return '订单状态已更新'
+}
+
+function orderService(data: any): any {
+  return data == null ? null : data['service']
+}
+
+function orderSlot(data: any): any {
+  return data == null ? null : data['schedule_slot']
+}
+
+function meetingLocation(data: any): any {
+  return data == null ? null : data['meeting_location']
+}
+
+function meetingLocationName(data: any, fallback: string): string {
+  const meeting = meetingLocation(data)
+  const name = stringValue(meeting, 'name')
+  return name.length > 0 ? name : fallback
+}
+
+function meetingLocationAddress(data: any): string {
+  return stringValue(meetingLocation(data), 'address')
+}
+
+function meetingLocationSummary(data: any, fallback: string): string {
+  const name = meetingLocationName(data, fallback)
+  const address = meetingLocationAddress(data)
+  return address.length > 0 ? name + ' · ' + address : name
+}
+
+function moneyFromOrder(data: any, key: string): string {
+  const price = data == null ? null : data['price']
+  return (numberValue(price, key) / 100).toFixed(2)
+}
+
+function mapOrderListItem(data: any): OrderListItem {
+  const service = orderService(data)
+  const slot = orderSlot(data)
+  const progress = firstObject(data, ['progress'])
+  const status = stringValue(data, 'status')
+  const currentStatus = stringValue(progress, 'current_status').length > 0 ? stringValue(progress, 'current_status') : status
+  const reviewStatus = stringValue(progress, 'review_status')
+  const startAt = stringValue(slot, 'start_at')
+  const endAt = stringValue(slot, 'end_at')
+  let provider = participant(data, 'provider')
+  if (provider == null) {
+    provider = service == null ? null : service['provider']
+  }
+  return {
+    id: stringValue(data, 'order_no'),
+    version: numberValue(data, 'version'),
+    serviceId: stringValue(service, 'id'),
+    providerId: stringValue(data, 'provider_public_id'),
+    title: stringValue(service, 'title'),
+    providerName: participantName(provider, serviceProviderName(service)),
+    avatar: participantAvatar(provider).length > 0 ? participantAvatar(provider) : serviceCover(service),
+    verified: participantVerified(provider),
+    status: orderStatusText(currentStatus, stringValue(data, 'status_text')),
+    statusCode: currentStatus,
+    currentStatus: currentStatus,
+    reviewStatus: reviewStatus,
+    time: apiDate(startAt) + ' ' + apiTime(startAt) + ' - ' + apiTime(endAt),
+    timeRange: apiTime(startAt) + ' - ' + apiTime(endAt),
+    location: meetingLocationSummary(data, stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面'),
+    locationName: meetingLocationName(data, stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面'),
+    locationAddress: meetingLocationAddress(data),
+    locationLatitude: numberValue(meetingLocation(data), 'latitude'),
+    locationLongitude: numberValue(meetingLocation(data), 'longitude'),
+    amountLabel: '应付金额',
+    amount: '¥' + moneyFromOrder(data, 'payable_amount_minor'),
+    payableAmountMinor: numberValue(data['price'], 'payable_amount_minor'),
+    servicePrice: '¥' + (numberValue(service['price'], 'amount_minor') / 100).toFixed(2),
+    serviceDuration: numberValue(service, 'duration_minutes').toString() + ' 分钟',
+    couponName: orderCouponName(data, numberValue(data['price'], 'discount_amount_minor')),
+    discountAmount: orderDiscountLabel(data),
+    actionLabel: orderActionLabel(currentStatus, reviewStatus)
+  }
+}
+
+function mapOrderDetail(data: any): OrderDetail {
+  const service = orderService(data)
+  const slot = orderSlot(data)
+  const status = stringValue(data, 'status')
+  const provider = participant(data, 'provider')
+  const customer = participant(data, 'customer')
+  const contact = firstObject(data, ['contact'])
+  const progress = firstObject(data, ['progress'])
+  const currentStatus = stringValue(progress, 'current_status').length > 0 ? stringValue(progress, 'current_status') : status
+  const reviewStatus = stringValue(progress, 'review_status')
+  const nextAction = firstObject(progress, ['next_action'])
+  return {
+    id: stringValue(data, 'order_no'),
+    version: numberValue(data, 'version'),
+    serviceId: stringValue(service, 'id'),
+    providerId: stringValue(data, 'provider_public_id'),
+    status: orderStatusText(currentStatus, stringValue(data, 'status_text')),
+    statusCode: currentStatus,
+    currentStatus: currentStatus,
+    reviewStatus: reviewStatus,
+    statusDescription: stringValue(nextAction, 'label').length > 0 ? stringValue(nextAction, 'label') : orderStatusDescription(currentStatus, stringValue(data, 'reject_reason')),
+    serviceTitle: stringValue(service, 'title'),
+    serviceLocation: stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面',
+    serviceDuration: numberValue(service, 'duration_minutes').toString() + ' 分钟',
+    servicePrice: '¥' + (numberValue(service['price'], 'amount_minor') / 100).toFixed(2),
+    serviceCover: serviceCover(service),
+    appointmentDate: apiDate(stringValue(slot, 'start_at')),
+    appointmentTime: apiTime(stringValue(slot, 'start_at')) + ' - ' + apiTime(stringValue(slot, 'end_at')),
+    locationName: meetingLocationName(data, stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面'),
+    locationAddress: meetingLocationAddress(data),
+    locationLatitude: numberValue(meetingLocation(data), 'latitude'),
+    locationLongitude: numberValue(meetingLocation(data), 'longitude'),
+    providerName: participantName(provider, serviceProviderName(service)),
+    providerAvatar: participantAvatar(provider).length > 0 ? participantAvatar(provider) : serviceCover(service),
+    providerVerified: participantVerified(provider),
+    providerRating: stringValue(provider, 'rating_average').length > 0 ? '评分 ' + stringValue(provider, 'rating_average') : '暂无评分',
+    providerReviewCount: numberValue(provider, 'review_count'),
+    providerCompleted: '接单 ' + numberValue(provider, 'completed_order_count').toString() + ' 单',
+    customerName: participantName(customer, '预约用户'),
+    customerPhone: participantPhone(customer),
+    customerAvatar: participantAvatar(customer),
+    contactAction: stringValue(contact, 'action_label').length > 0 ? stringValue(contact, 'action_label') : '联系服务者',
+    contactCanCall: contact != null && contact['can_call'] == true,
+    nextActionLabel: stringValue(nextAction, 'label'),
+    platformFee: '¥' + moneyFromOrder(data, 'platform_fee_amount_minor'),
+    totalAmount: '¥' + moneyFromOrder(data, 'payable_amount_minor'),
+    payableAmountMinor: numberValue(data['price'], 'payable_amount_minor'),
+    couponName: orderCouponName(data, numberValue(data['price'], 'discount_amount_minor')),
+    couponStatusText: stringValue(data['coupon'], 'status_text'),
+    discountAmount: orderDiscountLabel(data),
+    originalAmount: orderOriginalLabel(data),
+    timeline: mapTimeline(data)
+  }
+}
+
+function mapProviderOrderItem(data: any): ProviderOrderItem {
+  const service = orderService(data)
+  const slot = orderSlot(data)
+  const customer = participant(data, 'customer')
+  const status = stringValue(data, 'status')
+  return {
+    id: stringValue(data, 'order_no'),
+    orderNo: stringValue(data, 'order_no'),
+    version: numberValue(data, 'version'),
+    customerName: participantName(customer, '预约用户'),
+    customerAvatar: participantAvatar(customer),
+    customerVerified: participantVerified(customer),
+    serviceTitle: stringValue(service, 'title'),
+    duration: numberValue(service, 'duration_minutes').toString() + ' 分钟',
+    appointmentDate: apiDate(stringValue(slot, 'start_at')),
+    appointmentTime: apiTime(stringValue(slot, 'start_at')) + ' - ' + apiTime(stringValue(slot, 'end_at')),
+    location: meetingLocationSummary(data, stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面'),
+    locationName: meetingLocationName(data, stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面'),
+    locationAddress: meetingLocationAddress(data),
+    locationLatitude: numberValue(meetingLocation(data), 'latitude'),
+    locationLongitude: numberValue(meetingLocation(data), 'longitude'),
+    amount: '¥' + moneyFromOrder(data, 'payable_amount_minor'),
+    originalAmount: orderOriginalLabel(data),
+    couponName: orderCouponName(data, numberValue(data['price'], 'discount_amount_minor')),
+    discountAmount: orderDiscountLabel(data),
+    status: orderStatusText(status, stringValue(data, 'status_text')),
+    statusCode: status,
+    note: stringValue(data, 'note')
+  }
+}
+
+function mapProviderOrderDetail(data: any): ProviderOrderDetail {
+  const timeline = mapTimeline(data)
+  const providerTimeline: ProviderOrderTimelineItem[] = []
+  for (let i = 0; i < timeline.length; i++) {
+    providerTimeline.push({
+      title: timeline[i].title,
+      description: timeline[i].description,
+      time: timeline[i].time,
+      state: timeline[i].state
+    })
+  }
+  return {
+    order: mapProviderOrderItem(data),
+    timeline: providerTimeline
+  }
+}
+
+export function getOrderListItems(role: string = 'USER', status: string = ''): Promise<OrderListLoadResult> {
+  let path = '/orders/?role=' + encodeURIComponent(role)
+  if (status.length > 0) {
+    path += '&status=' + encodeURIComponent(status)
+  }
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'ORDER_LIST_FAILED', message: businessMessage(result), items: [] }
+    }
+    const data = payload(result.body)
+    const items: OrderListItem[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        items.push(mapOrderListItem(data[i]))
+      }
+    }
+    return { ok: true, code: 'ORDER_LIST_LOADED', message: '订单已加载', items: items }
+  })
+}
+
+export function getOrderSummary(role: string = 'USER'): Promise<OrderSummaryResult> {
+  return requestGet('/orders/summary/?role=' + encodeURIComponent(role), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'ORDER_SUMMARY_FAILED', message: businessMessage(result), summary: null }
+    }
+    const data = payload(result.body)
+    const counts = data == null ? null : data['status_counts']
+    const summary: OrderSummaryData = {
+      total: numberValue(data, 'total'),
+      pendingPayment: numberValue(counts, 'PENDING_PAYMENT'),
+      pendingAcceptance: numberValue(counts, 'PENDING_ACCEPTANCE') + numberValue(counts, 'PENDING_ACCEPT'),
+      pendingFulfillment: numberValue(counts, 'PENDING_FULFILLMENT') + numberValue(counts, 'PENDING_SERVICE'),
+      inProgress: numberValue(counts, 'IN_PROGRESS') + numberValue(counts, 'IN_SERVICE'),
+      pendingReview: numberValue(counts, 'PENDING_REVIEW') + numberValue(counts, 'PENDING_CONFIRM'),
+      completed: numberValue(counts, 'COMPLETED'),
+      cancelled: numberValue(counts, 'CANCELLED')
+    }
+    return { ok: true, code: 'ORDER_SUMMARY_LOADED', message: '订单汇总已加载', summary: summary }
+  })
+}
+
+export function getOrderDetailData(orderNo: string): Promise<OrderDetailLoadResult> {
+  return requestGet('/orders/' + encodeURIComponent(orderNo) + '/', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'ORDER_DETAIL_FAILED', message: businessMessage(result), order: null }
+    }
+    return { ok: true, code: 'ORDER_DETAIL_LOADED', message: '订单详情已加载', order: mapOrderDetail(payload(result.body)) }
+  })
+}
+
+export function getProviderOrderListItems(status: string = ''): Promise<ProviderOrderListResult> {
+  let path = '/orders/?role=PROVIDER'
+  if (status.length > 0) {
+    path += '&status=' + encodeURIComponent(status)
+  }
+  return requestGet(path, getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_ORDER_LIST_FAILED', message: businessMessage(result), items: [] }
+    }
+    const data = payload(result.body)
+    const items: ProviderOrderItem[] = []
+    if (data != null) {
+      for (let i = 0; i < data.length; i++) {
+        items.push(mapProviderOrderItem(data[i]))
+      }
+    }
+    return { ok: true, code: 'PROVIDER_ORDER_LIST_LOADED', message: '服务者订单已加载', items: items }
+  })
+}
+
+export function getProviderOrderDetailData(orderNo: string): Promise<ProviderOrderDetailLoadResult> {
+  return requestGet('/orders/' + encodeURIComponent(orderNo) + '/?role=PROVIDER', getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_ORDER_DETAIL_FAILED', message: businessMessage(result), detail: null }
+    }
+    return { ok: true, code: 'PROVIDER_ORDER_DETAIL_LOADED', message: '服务者订单详情已加载', detail: mapProviderOrderDetail(payload(result.body)) }
+  })
+}
+
+export function performOrderAction(orderNo: string, action: string, expectedVersion: number, reason: string = ''): Promise<ProviderOrderActionResult> {
+  return requestPost('/orders/' + encodeURIComponent(orderNo) + '/actions/' + encodeURIComponent(action) + '/', {
+    expected_version: expectedVersion,
+    reason: reason
+  }, 'faceto-order-action-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_ORDER_ACTION_FAILED', message: businessMessage(result), orderNo: orderNo, status: '', version: expectedVersion }
+    }
+    const order = mapOrder(payload(result.body))
+    return { ok: true, code: 'PROVIDER_ORDER_ACTION_COMPLETED', message: '订单状态已更新', orderNo: order.orderNo, status: order.status, version: order.version }
+  })
+}
+
+export function rejectProviderOrder(orderNo: string, expectedVersion: number, reason: string): Promise<ProviderOrderActionResult> {
+  return requestPost('/orders/' + encodeURIComponent(orderNo) + '/reject/', {
+    expected_version: expectedVersion,
+    reason: reason
+  }, 'faceto-order-reject-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_ORDER_REJECT_FAILED', message: businessMessage(result), orderNo: orderNo, status: '', version: expectedVersion }
+    }
+    const order = mapOrder(payload(result.body))
+    return { ok: true, code: 'PROVIDER_ORDER_REJECTED', message: '订单已拒绝', orderNo: order.orderNo, status: order.status, version: order.version }
+  })
+}
+
+export function quoteBookingOrder(serviceId: string, slotId: string, couponNo: string = ''): Promise<OrderQuoteResult> {
+  const quoteBody: any = {
+    service_id: serviceId,
+    slot_id: slotId
+  }
+  if (couponNo.length > 0) {
+    quoteBody['coupon_no'] = couponNo
+  }
+  return requestPost('/orders/quotes/', quoteBody, 'faceto-order-quote-' + Date.now().toString() + '-' + quoteSeq().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return {
+        ok: false,
+        code: 'BOOKING_ORDER_QUOTE_FAILED',
+        message: businessMessage(result),
+        quote: null
+      }
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return {
+        ok: false,
+        code: 'BOOKING_ORDER_QUOTE_EMPTY',
+        message: '金额试算结果为空',
+        quote: null
+      }
+    }
+    return {
+      ok: true,
+      code: 'BOOKING_ORDER_QUOTED',
+      message: '金额已更新',
+      quote: mapQuote(data)
+    }
+  })
+}
+
+export function createBookingOrder(
+  serviceId: string,
+  slotId: string,
+  note: string,
+  expectedServiceVersion: number,
+  expectedSlotVersion: number,
+  locationSelectionToken: string,
+  couponNo: string = ''
+): Promise<BookingOrderResult> {
+  const createBody: any = {
+    service_id: serviceId,
+    slot_id: slotId,
+    note: note,
+    expected_service_version: expectedServiceVersion,
+    expected_slot_version: expectedSlotVersion,
+    location_selection_token: locationSelectionToken
+  }
+  if (couponNo.length > 0) {
+    createBody['coupon_no'] = couponNo
+  }
+  return requestPost('/orders/', createBody, 'faceto-order-create-' + Date.now().toString() + '-' + quoteSeq().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedOrder(businessMessage(result), 'BOOKING_ORDER_CREATE_FAILED')
+    }
+    const data = payload(result.body)
+    if (data == null) {
+      return failedOrder('订单创建结果为空', 'BOOKING_ORDER_EMPTY')
+    }
+    const order = mapOrder(data)
+    order.message = '预约订单已创建'
+    return order
+  })
+}
+
+export function payBookingOrder(orderNo: string, expectedVersion: number, paymentMethod: string = 'BALANCE'): Promise<BookingOrderResult> {
+  return requestPost('/orders/' + encodeURIComponent(orderNo) + '/pay/', {
+    expected_version: expectedVersion,
+    payment_method: paymentMethod
+  }, 'faceto-order-pay-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    console.log('order pay response', result.statusCode, result.body)
+    try {
+      if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+        return failedOrder(businessMessage(result), 'BOOKING_ORDER_PAY_FAILED')
+      }
+      const data = payload(result.body)
+      if (data == null) {
+        return failedOrder('支付结果为空', 'BOOKING_ORDER_PAY_EMPTY')
+      }
+      const orderData = data['order'] != null ? data['order'] : data
+      const order = mapOrder(orderData)
+      const payment = data['payment']
+      order.orderNo = order.orderNo.length > 0 ? order.orderNo : orderNo
+      order.paymentNo = stringValue(payment, 'payment_no')
+      // 兼容 Mock/真实返回的字段位置差异
+      order.paymentAction = stringValue(data, 'payment_action')
+      if (order.paymentAction.length == 0) {
+        order.paymentAction = stringValue(payment, 'action')
+      }
+      order.paymentPayload = payment == null ? null : payment['client_payload']
+      if (order.paymentPayload == null && payment != null) {
+        order.paymentPayload = payment['payload']
+      }
+      order.message = order.paymentAction == 'NATIVE_PAY' ? '请完成微信支付' : '支付已处理'
+      return order
+    } catch (error) {
+      // Mock/异常返回结构不能让 Promise 链中断，否则页面会一直停留在“支付中”
+      return failedOrder('支付结果解析失败，请稍后在订单中查看支付状态', 'BOOKING_ORDER_PAY_PARSE_FAILED')
+    }
+  })
+}
+
+export function cancelBookingOrder(orderNo: string, expectedVersion: number, reason: string): Promise<BookingOrderResult> {
+  return requestPost('/orders/' + encodeURIComponent(orderNo) + '/cancel/', {
+    expected_version: expectedVersion,
+    reason: reason
+  }, 'faceto-order-cancel-' + Date.now().toString(), getAccessToken()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return failedOrder(businessMessage(result), 'BOOKING_ORDER_CANCEL_FAILED')
+    }
+    const order = mapOrder(payload(result.body))
+    order.message = '预约订单已取消'
+    return order
+  })
+}

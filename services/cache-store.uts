@@ -1,0 +1,25 @@
+// 业务展示数据本地缓存：只存公开内容/本人资料的派生数据，
+// 令牌等敏感信息一律不入此缓存。页面通过 service-container 使用。
+export function saveCacheJson(key: string, json: string) {
+  if (json.length == 0) {
+    return
+  }
+  uni.setStorageSync(key, json)
+  uni.setStorageSync(key + '.at', Date.now())
+}
+
+export function loadCacheJson(key: string): string {
+  const raw = uni.getStorageSync(key)
+  return raw != null ? raw.toString() : ''
+}
+
+export function clearCacheJson(key: string) {
+  uni.removeStorageSync(key)
+  uni.removeStorageSync(key + '.at')
+}
+
+// 退出登录时清空全部业务缓存
+export function clearBusinessCaches() {
+  clearCacheJson('faceto.cache.home')
+  clearCacheJson('faceto.cache.profile')
+}

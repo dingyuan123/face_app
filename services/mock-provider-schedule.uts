@@ -70,7 +70,11 @@ function appendMonth(year: number, month: number) {
       weekday: weekday,
       isToday: year == 2026 && month == 10 && dayNumber == 27,
       isRest: isRest,
-      status: isRest ? '休息' : '可约'
+      status: isRest ? '休息' : '可约',
+      statusCode: isRest ? 'REST' : 'AVAILABLE',
+      availableCount: 0,
+      bookedCount: 0,
+      closedCount: 0
     })
 
     const times = ['09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '19:00', '20:00']
@@ -89,7 +93,13 @@ function appendMonth(year: number, month: number) {
         date: date,
         time: times[slotIndex],
         period: periods[slotIndex],
-        status: status
+        status: status,
+        statusCode: status == '可约' ? 'OPEN' : (status == '已预约' ? 'BOOKED' : 'CLOSED'),
+        startAt: date + 'T' + times[slotIndex] + ':00+08:00',
+        endAt: date + 'T' + times[slotIndex] + ':00+08:00',
+        serviceId: '',
+        serviceTitle: '',
+        version: 1
       })
     }
   }
@@ -110,7 +120,11 @@ function copyDay(item: ProviderScheduleDay): ProviderScheduleDay {
     weekday: item.weekday,
     isToday: item.isToday,
     isRest: item.isRest,
-    status: item.status
+    status: item.status,
+    statusCode: item.statusCode,
+    availableCount: item.availableCount,
+    bookedCount: item.bookedCount,
+    closedCount: item.closedCount
   }
 }
 
@@ -120,7 +134,13 @@ function copySlot(item: ProviderScheduleSlot): ProviderScheduleSlot {
     date: item.date,
     time: item.time,
     period: item.period,
-    status: item.status
+    status: item.status,
+    statusCode: item.statusCode,
+    startAt: item.startAt,
+    endAt: item.endAt,
+    serviceId: item.serviceId,
+    serviceTitle: item.serviceTitle,
+    version: item.version
   }
 }
 
@@ -135,7 +155,8 @@ function snapshot(): ProviderScheduleSnapshot {
   }
   return {
     days: nextDays,
-    slots: nextSlots
+    slots: nextSlots,
+    scheduleVersion: 1
   }
 }
 
@@ -218,7 +239,23 @@ function rebuildDays(source: Array<ProviderScheduleSlot>) {
   for (let i = 0; i < days.length; i++) {
     const item = copyDay(days[i])
     item.status = dayStatusForDate(item.date, source)
+    item.statusCode = item.status == '休息' ? 'REST' : item.status == '已约满' ? 'BOOKED' : item.status == '部分可约' ? 'PARTIAL' : item.status == '不可约' ? 'CLOSED' : 'AVAILABLE'
     item.isRest = item.status == '休息'
+    item.availableCount = 0
+    item.bookedCount = 0
+    item.closedCount = 0
+    for (let slotIndex = 0; slotIndex < source.length; slotIndex++) {
+      if (source[slotIndex].date != item.date) {
+        continue
+      }
+      if (source[slotIndex].status == '可约') {
+        item.availableCount += 1
+      } else if (source[slotIndex].status == '已预约') {
+        item.bookedCount += 1
+      } else {
+        item.closedCount += 1
+      }
+    }
     next.push(item)
   }
   days = next
@@ -230,6 +267,8 @@ function replaceSlot(id: string, status: string) {
     const item = copySlot(slots[i])
     if (item.id == id) {
       item.status = status
+      item.statusCode = status == '可约' ? 'OPEN' : status == '已预约' ? 'BOOKED' : 'CLOSED'
+      item.version += 1
     }
     next.push(item)
   }
@@ -242,6 +281,8 @@ function applyModeToSlots(date: string, mode: string) {
     const item = copySlot(slots[i])
     if (item.date == date && item.status != '已预约') {
       item.status = mode == 'rest' ? '不可约' : '可约'
+      item.statusCode = mode == 'rest' ? 'CLOSED' : 'OPEN'
+      item.version += 1
     }
     next.push(item)
   }

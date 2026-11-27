@@ -4,7 +4,7 @@
 		<view class="page-content">
 			<view class="nav-bar">
 				<view class="nav-button" @click="goBack">
-					<text class="nav-icon">‹</text>
+					<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 				</view>
 				<text class="nav-title">会员中心</text>
 				<view class="nav-placeholder"></view>
@@ -27,7 +27,7 @@
 
 			<view class="benefit-head">
 				<text class="section-title">让每次见面，多一份心意</text>
-				<text class="section-count">3 项权益</text>
+				<text class="section-count">{{ membership.benefits.length }} 项权益</text>
 			</view>
 
 			<view class="benefit-card">
@@ -53,11 +53,11 @@
 					:key="plan.id"
 					class="plan-card"
 					:class="selectedPlan == plan.id ? 'plan-card-active' : ''"
-					@click="selectedPlan = plan.id"
+					@click="selectPlan(plan.id)"
 				>
 					<view class="plan-title-row">
 						<text class="plan-title">{{ plan.title }}</text>
-						<view v-if="selectedPlan == plan.id" class="plan-check">✓</view>
+						<image v-if="selectedPlan == plan.id" class="ui-icon plan-check" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image>
 					</view>
 					<view class="plan-price-row">
 						<text class="plan-symbol">¥</text>
@@ -67,12 +67,42 @@
 				</view>
 			</view>
 
-			<text class="policy-note">套餐价格与权益仅为设计示例，非平台已确认政策。</text>
+			<view v-if="purchaseHistory.length > 0" class="history-head">
+				<text class="section-title">购买记录</text>
+				<text class="section-subtitle">最近 {{ purchaseHistory.length }} 笔</text>
+			</view>
+			<view v-if="purchaseHistory.length > 0" class="history-card">
+				<view v-for="(record, index) in purchaseHistory" :key="record.purchaseNo" class="history-row" :class="index == purchaseHistory.length - 1 ? 'history-row-last' : ''">
+					<view class="history-copy">
+						<text class="history-title">{{ record.planName.length > 0 ? record.planName : '会员套餐' }}</text>
+						<text class="history-time">{{ record.paidAt.length > 0 ? record.paidAt : record.statusText }}</text>
+					</view>
+					<view class="history-right">
+						<text class="history-amount">{{ amountText(record.amountMinor) }}</text>
+						<text class="history-status">{{ record.statusText }}</text>
+					</view>
+				</view>
+			</view>
+
+			<text class="policy-note">套餐价格与权益以购买时服务端确认为准；余额支付即时到账，微信/支付宝支付结果以支付单为准。</text>
 			<view class="bottom-safe-space"></view>
 		</view>
 		</scroll-view>
 
 		<view class="action-bar">
+			<view class="method-row">
+				<view class="method-chip" :class="paymentMethod == 'BALANCE' ? 'method-chip-active' : ''" @click="paymentMethod = 'BALANCE'">
+					<text class="method-text" :class="paymentMethod == 'BALANCE' ? 'method-text-active' : ''">余额支付</text>
+				</view>
+				<view class="method-chip" :class="paymentMethod == 'WECHAT_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'WECHAT_APP'">
+					<image class="method-icon" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+					<text class="method-text" :class="paymentMethod == 'WECHAT_APP' ? 'method-text-active' : ''">微信支付</text>
+				</view>
+				<view class="method-chip" :class="paymentMethod == 'ALIPAY_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'ALIPAY_APP'">
+					<image class="method-icon" src="/static/ui/icon-alipay.png" mode="aspectFit"></image>
+					<text class="method-text" :class="paymentMethod == 'ALIPAY_APP' ? 'method-text-active' : ''">支付宝</text>
+				</view>
+			</view>
 			<view class="selected-row">
 				<text class="selected-label">已选{{ selectedPlanTitle }} · {{ selectedPlanDuration }}</text>
 				<view class="pay-row">
@@ -81,34 +111,287 @@
 					<text class="pay-value">{{ selectedPlanPrice }}</text>
 				</view>
 			</view>
-			<view class="open-button" @click="openMembership">
-				<text class="open-text">立即开通</text>
+			<view class="open-button" :class="submitting ? 'open-button-disabled' : ''" @click="openMembership">
+				<text class="open-text">{{ submitting ? '处理中...' : (summary.isMember ? '立即续费' : '立即开通') }}</text>
 			</view>
-			<text class="action-tip">已是会员，开通后有效期顺延</text>
+			<text class="action-tip">{{ summary.isMember ? '已是会员，开通后有效期顺延' : '开通后会员权益即时发放' }}</text>
 		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
-	import { computed } from 'vue'
-	import { getMembershipSummary } from '../../services/service-container.uts'
-	import type { MembershipSummary } from '../../types/models.uts'
+	import { createMembershipPurchaseData, getMembershipSummaryData, listMembershipPlansData, listMembershipPurchasesData } from '../../services/service-container.uts'
+	import type {
+		MembershipBenefit,
+		MembershipPlan,
+		MembershipPlanData,
+		MembershipPurchaseData,
+		MembershipPurchaseListResult,
+		MembershipPurchaseResult,
+		MembershipSummary,
+		MembershipSummaryData,
+		MembershipSummaryResult
+	} from '../../types/models.uts'
 
-	const membership = ref<MembershipSummary>(getMembershipSummary())
-	const selectedPlan = ref('plan-quarter')
+	const membership = ref<MembershipSummary>({
+		membershipName: 'FaceTo 会员',
+		expireAt: '--',
+		status: '未开通',
+		benefits: [],
+		plans: []
+	})
+	const summary = ref<MembershipSummaryData>({
+		isMember: false,
+		planCode: '',
+		planName: '',
+		period: null,
+		benefits: []
+	})
+	const plansRaw = ref<MembershipPlanData[]>([])
+	const purchaseHistory = ref<MembershipPurchaseData[]>([])
+	const selectedPlan = ref('')
+	const selectedPlanTitle = ref('请选择套餐')
+	const selectedPlanDuration = ref('')
+	const selectedPlanPrice = ref('0.00')
+	let selectedPlanCode = ''
+	let selectedPlanAmountMinor = 0
+	const paymentMethod = ref('BALANCE')
+	const submitting = ref(false)
 
-	const selectedPlanData = computed(() => {
-		for (let i = 0; i < membership.value.plans.length; i++) {
-			if (membership.value.plans[i].id == selectedPlan.value) {
-				return membership.value.plans[i]
-			}
-		}
-		return membership.value.plans[1]
+	onLoad(() => {
+		refreshAll()
 	})
 
-	const selectedPlanTitle = computed(() : string => selectedPlanData.value.title)
-	const selectedPlanDuration = computed(() : string => selectedPlanData.value.duration.replace('有效期 ', ''))
-	const selectedPlanPrice = computed(() : string => selectedPlanData.value.price.replace('¥', '') + '.00')
+	function refreshAll() {
+		loadSummary()
+		loadPlans()
+		loadHistory()
+	}
+
+	function amountText(minor: number): string {
+		return '¥' + (minor / 100).toFixed(2)
+	}
+
+	function dateOnly(value: string): string {
+		return value.length >= 10 ? value.substring(0, 10) : value
+	}
+
+	function benefitView(code: string, statusText: string): MembershipBenefit {
+		let title = code
+		let description = statusText
+		let iconType = 'star'
+		if (code.indexOf('COUPON') >= 0) {
+			title = '会员优惠券'
+			description = '会员周期内优惠券权益' + (statusText.length > 0 ? '（' + statusText + '）' : '')
+			iconType = 'coupon'
+		} else if (code.indexOf('SUPPORT') >= 0) {
+			title = '优先客服'
+			description = '会员专属客服通道' + (statusText.length > 0 ? '（' + statusText + '）' : '')
+			iconType = 'support'
+		} else if (code.indexOf('DISCOUNT') >= 0 || code.indexOf('PRICE') >= 0) {
+			title = '会员折扣'
+			description = '下单享会员优惠' + (statusText.length > 0 ? '（' + statusText + '）' : '')
+		} else {
+			title = code.length > 0 ? code : '会员权益'
+		}
+		return {
+			id: code,
+			title: title,
+			description: description,
+			iconType: iconType
+		}
+	}
+
+	function loadSummary() {
+		getMembershipSummaryData().then((result: MembershipSummaryResult) => {
+			if (!result.ok || result.summary == null) {
+				return
+			}
+			const data = result.summary
+			summary.value = data
+			const benefits: MembershipBenefit[] = []
+			for (let i = 0; i < data.benefits.length; i++) {
+				benefits.push(benefitView(data.benefits[i].code, data.benefits[i].statusText))
+			}
+			const period = data.period
+			membership.value = {
+				membershipName: data.planName.length > 0 ? data.planName : 'FaceTo 会员',
+				expireAt: period != null ? dateOnly(period.endsAt) : '--',
+				status: data.isMember ? '会员有效' : '未开通',
+				benefits: benefits,
+				plans: membership.value.plans
+			}
+		})
+	}
+
+	function loadPlans() {
+		listMembershipPlansData().then((result) => {
+			if (!result.ok) {
+				return
+			}
+			const raw: MembershipPlanData[] = []
+			const views: MembershipPlan[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				const plan = result.items[i]
+				if (plan.status != 'ACTIVE') {
+					continue
+				}
+				raw.push(plan)
+				views.push({
+					id: plan.planNo,
+					title: plan.name,
+					price: amountText(plan.priceAmountMinor),
+					duration: '有效期 ' + plan.durationDays.toString() + ' 天'
+				})
+			}
+			plansRaw.value = raw
+			membership.value = {
+				membershipName: membership.value.membershipName,
+				expireAt: membership.value.expireAt,
+				status: membership.value.status,
+				benefits: membership.value.benefits,
+				plans: views
+			}
+			if (selectedPlan.value.length == 0 && raw.length > 0) {
+				selectPlan(raw[0].planNo)
+			}
+		})
+	}
+
+	function loadHistory() {
+		listMembershipPurchasesData(1, 10).then((result: MembershipPurchaseListResult) => {
+			if (!result.ok) {
+				return
+			}
+			const rows: MembershipPurchaseData[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				rows.push(result.items[i])
+			}
+			purchaseHistory.value = rows
+		})
+	}
+
+	function selectPlan(planNo: string) {
+		selectedPlan.value = planNo
+		for (let i = 0; i < plansRaw.value.length; i++) {
+			const plan = plansRaw.value[i]
+			if (plan.planNo == planNo) {
+				selectedPlanTitle.value = plan.name
+				selectedPlanDuration.value = plan.durationDays.toString() + ' 天'
+				selectedPlanPrice.value = (plan.priceAmountMinor / 100).toFixed(2)
+				selectedPlanCode = plan.code
+				selectedPlanAmountMinor = plan.priceAmountMinor
+				return
+			}
+		}
+	}
+
+	// uni.requestPayment 的 orderInfo 必须是字符串；
+	// 后端 client_payload 可能是对象（UTSJSONObject），需要序列化，直接传对象会触发类型转换崩溃
+	function normalizeOrderInfo(value: any): string {
+		if (value == null) {
+			return ''
+		}
+		if (typeof value == 'string') {
+			return value
+		}
+		try {
+			return JSON.stringify(value)
+		} catch (error) {
+			console.log('membership payment orderInfo serialize error', error)
+			return ''
+		}
+	}
+
+	function requestNativePayment(provider: string, clientPayload: any) {
+		let orderInfo = ''
+		if (clientPayload != null && clientPayload['order_string'] != null) {
+			// 支付宝 payload 为 { order_string: "app_id=...&sign=..." }，必须取内部订单串
+			orderInfo = normalizeOrderInfo(clientPayload['order_string'])
+		}
+		if (orderInfo.length == 0) {
+			orderInfo = normalizeOrderInfo(clientPayload)
+		}
+		if (orderInfo.length == 0) {
+			submitting.value = false
+			uni.showToast({
+				title: '支付参数无效，请稍后重试',
+				position: 'bottom',
+				icon: 'error'
+			})
+			return
+		}
+		try {
+			uni.requestPayment({
+				provider: provider,
+				orderInfo: orderInfo,
+				success: () => {
+					submitting.value = false
+					uni.showToast({
+						title: '支付成功',
+						position: 'bottom',
+						icon: 'success'
+					})
+					refreshAll()
+				},
+				fail: (error) => {
+					submitting.value = false
+					const message = error.errMsg != null ? error.errMsg.toString() : '支付未完成'
+					uni.showToast({
+						title: message,
+						position: 'bottom',
+						icon: 'error'
+					})
+				}
+			})
+		} catch (error) {
+			submitting.value = false
+			uni.showToast({
+				title: '支付参数无效，请稍后重试',
+				position: 'bottom',
+				icon: 'error'
+			})
+		}
+	}
+
+	function openMembership() {
+		if (submitting.value) {
+			return
+		}
+		if (selectedPlanCode.length == 0) {
+			uni.showToast({
+				title: '请先选择会员套餐',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
+		submitting.value = true
+		createMembershipPurchaseData(selectedPlanCode, paymentMethod.value).then((result: MembershipPurchaseResult) => {
+			if (!result.ok) {
+				submitting.value = false
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'error'
+				})
+				return
+			}
+			if (result.paymentAction == 'NATIVE_PAY' && result.payment != null) {
+				const provider = result.payment.paymentMethod == 'ALIPAY_APP' ? 'alipay' : 'wxpay'
+				requestNativePayment(provider, result.payment.clientPayload)
+				return
+			}
+			// 余额支付：直接成功
+			submitting.value = false
+			uni.showToast({
+				title: '会员开通成功',
+				position: 'bottom',
+				icon: 'success'
+			})
+			refreshAll()
+		})
+	}
 
 	function benefitIcon(type: string): string {
 		if (type == 'support') {
@@ -128,14 +411,6 @@
 					url: '/pages/profile/profile'
 				})
 			}
-		})
-	}
-
-	function openMembership() {
-		uni.showToast({
-			title: '会员开通将在后续阶段接入',
-			position: 'bottom',
-			icon: 'none'
 		})
 	}
 </script>
@@ -480,5 +755,105 @@
 		text-align: center;
 		font-size: 22rpx;
 		color: #253047;
+	}
+	.method-row {
+		margin-bottom: 16rpx;
+		flex-direction: row;
+		justify-content: space-between;
+	}
+
+	.method-chip {
+		flex: 1;
+		height: 76rpx;
+		margin-right: 12rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFFFFF;
+		border-width: 2rpx;
+		border-style: solid;
+		border-color: #F0DDD6;
+		border-radius: 18rpx;
+	}
+
+	.method-chip-active {
+		border-color: #FD5A6B;
+		background-color: #FFF0EE;
+	}
+
+	.method-icon {
+		width: 32rpx;
+		height: 32rpx;
+		margin-right: 8rpx;
+	}
+
+	.method-text {
+		font-size: 25rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.method-text-active {
+		color: #FD5A6B;
+	}
+
+	.history-head {
+		margin: 36rpx 32rpx 0;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.history-card {
+		margin: 18rpx 32rpx 0;
+		padding: 6rpx 28rpx;
+		background-color: #FFFFFF;
+		border-radius: 24rpx;
+	}
+
+	.history-row {
+		padding: 24rpx 0;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.history-copy {
+		flex: 1;
+		margin-right: 20rpx;
+		flex-direction: column;
+	}
+
+	.history-title {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.history-time {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #B9A9A2;
+	}
+
+	.history-right {
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.history-amount {
+		font-size: 28rpx;
+		font-weight: 700;
+		color: #FD5A6B;
+	}
+
+	.history-status {
+		margin-top: 6rpx;
+		font-size: 22rpx;
+		color: #8D817B;
+	}
+
+	.open-button-disabled {
+		opacity: 0.6;
 	}
 </style>
