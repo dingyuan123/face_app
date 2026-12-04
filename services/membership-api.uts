@@ -4,6 +4,7 @@ import {
   MembershipBenefitData,
   MembershipPaymentData,
   MembershipPeriodData,
+  MembershipPlanBenefitData,
   MembershipPlanData,
   MembershipPlanListResult,
   MembershipPurchaseData,
@@ -62,6 +63,46 @@ function mapBenefit(data: any): MembershipBenefitData {
   }
 }
 
+// 套餐支持的权益配置：OpenAPI 中 benefits 项未约束结构，
+// 兼容字符串 code 与对象 {code,name,title,description,status_text} 两种形态
+function mapPlanBenefit(item: any): MembershipPlanBenefitData {
+  if (item == null) {
+    return { code: '', name: '', description: '' }
+  }
+  const codeText = stringValue(item, 'code')
+  let nameText = stringValue(item, 'name')
+  if (nameText.length == 0) {
+    nameText = stringValue(item, 'title')
+  }
+  let descText = stringValue(item, 'description')
+  if (descText.length == 0) {
+    descText = stringValue(item, 'status_text')
+  }
+  if (codeText.length > 0 || nameText.length > 0 || descText.length > 0) {
+    return {
+      code: codeText.length > 0 ? codeText : nameText,
+      name: nameText,
+      description: descText
+    }
+  }
+  const raw = item.toString()
+  return { code: raw, name: '', description: '' }
+}
+
+function mapPlanBenefits(source: any): MembershipPlanBenefitData[] {
+  const benefits: MembershipPlanBenefitData[] = []
+  if (source == null) {
+    return benefits
+  }
+  for (let i = 0; i < source.length; i++) {
+    const benefit = mapPlanBenefit(source[i])
+    if (benefit.code.length > 0 || benefit.name.length > 0) {
+      benefits.push(benefit)
+    }
+  }
+  return benefits
+}
+
 function mapPlan(data: any): MembershipPlanData {
   return {
     planNo: stringValue(data, 'plan_no'),
@@ -71,6 +112,7 @@ function mapPlan(data: any): MembershipPlanData {
     durationDays: numberValue(data, 'duration_days'),
     currency: stringValue(data, 'currency'),
     priceAmountMinor: numberValue(data, 'price_amount_minor'),
+    benefits: mapPlanBenefits(data['benefits']),
     status: stringValue(data, 'status'),
     statusText: stringValue(data, 'status_text'),
     sortOrder: numberValue(data, 'sort_order')

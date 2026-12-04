@@ -1,6 +1,14 @@
 <template>
 	<view class="page">
-		<scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
+		<scroll-view
+			class="page-scroll"
+			direction="vertical"
+			:show-scrollbar="false"
+			refresher-enabled="true"
+			:refresher-triggered="refreshing"
+			@refresherrefresh="onPullRefresh"
+			@scrolltolower="loadMore"
+		>
 		<view class="page-content">
 		<view v-if="loadingFeed && allFeed.length == 0" class="skeleton-mask">
 		<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
@@ -58,14 +66,7 @@
 
 		<view v-for="item in filteredFeed" :key="item.id" class="feed-card">
 			<view class="cover" @click="openProvider(item.providerId, item.distance, item.categoryName, item.verified)">
-				<image class="cover-main-image" :src="coverImageAt(item, 0)" mode="aspectFill" @error="onCoverError(item, 0)"></image>
-				<view class="cover-side">
-					<image class="cover-side-image" :src="coverImageAt(item, 1)" mode="aspectFill" @error="onCoverError(item, 1)"></image>
-					<image class="cover-side-image cover-side-image-last" :src="coverImageAt(item, 2)" mode="aspectFill" @error="onCoverError(item, 2)"></image>
-					<view v-if="item.coverImages.length > 3" class="cover-more">
-						<text class="cover-more-text">+{{ item.coverImages.length - 3 }}</text>
-					</view>
-				</view>
+				<cover-grid :urls="item.coverUrls" :kinds="item.coverKinds" :posters="item.coverPosters" :durations="item.coverDurations"></cover-grid>
 				<text class="cover-label">{{ item.coverLabel }}</text>
 				<view v-if="item.online" class="online-badge">
 					<view class="online-dot"></view>
@@ -126,6 +127,7 @@
 <script setup lang="uts">
 	import SkeletonBlock from '../../components/skeleton-block.uvue'
 	import StatusPill from '../../components/status-pill.uvue'
+	import CoverGrid from '../../components/cover-grid.uvue'
 	import SegmentTabs from '../../components/segment-tabs.uvue'
 	import {
 		addChatSocketListener,
@@ -153,6 +155,7 @@
 	const nextCursor = ref('')
 	const cityCode = ref('LZ')
 	const loadingFeed = ref(false)
+	const refreshing = ref(false)
 	const feedLatitude = ref(0)
 	const feedLongitude = ref(0)
 	const hasUnread = ref(false)
@@ -191,8 +194,22 @@
 		})
 	}
 
+	// 下拉刷新：重新拉取第一页（刷新指示器在数据返回后收起）
+	function onPullRefresh() {
+		refreshing.value = true
+		refreshFeed()
+	}
+
 	function refreshFeed() {
+		// 首次安装未同意协议前不发起任何网络请求：
+		// 此时 onLoad 会转场到协议页并卸载本页，途中发起的请求被中断，
+		// 会被当成网络失败弹出“网络连接失败，请稍后重试”（首次安装的网络错误弹窗根因）
+		if (!isAgreementAccepted()) {
+			refreshing.value = false
+			return
+		}
 		if (loadingFeed.value) {
+			refreshing.value = false
 			return
 		}
 		loadingFeed.value = true
@@ -213,6 +230,7 @@
 			return getHomeFeedPage(categoryCodeForLabel(selectedCategory.value), cityCode.value, '', 10, 'RECOMMENDED', categoryOptions.value, feedLatitude.value, feedLongitude.value)
 		}).then((result) => {
 			loadingFeed.value = false
+			refreshing.value = false
 			if (!result.ok) {
 				uni.showToast({
 					title: allFeed.value.length > 0 ? '网络不佳，已展示缓存内容' : result.message,
@@ -330,7 +348,17 @@
 	})
 
 	// 显式构造新对象，确保收藏状态/封面变更触发渲染（同引用赋值不刷新）
-	function feedItemCopy(current: HomeFeedItem, favorited: boolean, coverImages: string[]): HomeFeedItem {
+	function feedItemCopy(current: HomeFeedItem, favorited: boolean): HomeFeedItem {
+		const urls: string[] = []
+		const kinds: string[] = []
+		const posters: string[] = []
+		const durations: string[] = []
+		for (let i = 0; i < current.coverUrls.length; i++) {
+			urls.push(current.coverUrls[i])
+			kinds.push(current.coverKinds[i])
+			posters.push(current.coverPosters[i])
+			durations.push(current.coverDurations[i])
+		}
 		return {
 			id: current.id,
 			providerId: current.providerId,
@@ -347,7 +375,10 @@
 			verified: current.verified,
 			favorited: favorited,
 			coverLabel: current.coverLabel,
-			coverImages: coverImages
+			coverUrls: urls,
+			coverKinds: kinds,
+			coverPosters: posters,
+			coverDurations: durations
 		}
 	}
 
@@ -370,40 +401,11 @@
 			const all: HomeFeedItem[] = []
 			for (let i = 0; i < allFeed.value.length; i++) {
 				const current = allFeed.value[i]
-				all.push(current.id == item.id ? feedItemCopy(current, result.isFavorited, current.coverImages) : current)
+				all.push(current.id == item.id ? feedItemCopy(current, result.isFavorited) : current)
 			}
 			allFeed.value = all
 			applyFeed(all)
 		})
-	}
-
-	// 缓存里的图片是临时签名链接，失效时清空该链接走占位图兜底
-	function onCoverError(item: HomeFeedItem, index: number) {
-		if (index >= item.coverImages.length || item.coverImages[index].length == 0) {
-			return
-		}
-		const next: HomeFeedItem[] = []
-		for (let i = 0; i < allFeed.value.length; i++) {
-			const current = allFeed.value[i]
-			if (current.id != item.id) {
-				next.push(current)
-				continue
-			}
-			const covers: string[] = []
-			for (let j = 0; j < current.coverImages.length; j++) {
-				covers.push(j == index ? '' : current.coverImages[j])
-			}
-			next.push(feedItemCopy(current, current.favorited, covers))
-		}
-		allFeed.value = next
-		applyFeed(next)
-	}
-
-	function coverImageAt(item: HomeFeedItem, index: number): string {
-		if (index < item.coverImages.length && item.coverImages[index].length > 0) {
-			return item.coverImages[index]
-		}
-		return '/static/content/city.png'
 	}
 
 	function changeCategory(category: string) {

@@ -2,8 +2,8 @@
 	"name": "见面聊",
 	"appid": "__UNI__1BBD5D1",
 	"description": "见面聊，安心见",
-	"versionName": "1.0.2",
-	"versionCode": "102",
+	"versionName": "1.0.3",
+	"versionCode": "103",
 	"uni-app-x": {
 		"styleIsolationVersion": "2",
 		"vapor": true,

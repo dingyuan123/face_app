@@ -80,6 +80,8 @@ function mapProfile(body: any): UserProfile {
     avatarUrl: displayMediaUrl(avatarMedia),
     gender: stringValue(data, 'gender'),
     age: numberValue(data, 'age'),
+    heightCm: numberValue(data, 'height_cm'),
+    occupation: stringValue(data, 'occupation'),
     cityCode: stringValue(data, 'city_code'),
     cityName: stringValue(data, 'city_name'),
     signature: stringValue(data, 'signature'),
@@ -211,10 +213,17 @@ export function updateUserProfile(draft: UserProfileUpdateDraft, avatarFilePath:
       expected_version: draft.expectedVersion,
       nickname: draft.nickname,
       gender: draft.gender.length > 0 ? draft.gender : null,
-      age: draft.age,
+      age: draft.age > 0 ? draft.age : null,
       city_code: draft.cityCode,
       signature: draft.signature,
       interest_tag_codes: draft.interestTagCodes
+    }
+    // 共享公开资料：身高/职业未填时省略，历史资料不强制补填
+    if (draft.heightCm > 0) {
+      body['height_cm'] = draft.heightCm
+    }
+    if (draft.occupation.trim().length > 0) {
+      body['occupation'] = draft.occupation.trim()
     }
     if (avatarMediaId.length > 0) {
       body['avatar_media_id'] = avatarMediaId

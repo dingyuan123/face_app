@@ -158,7 +158,10 @@
 			themeTitle: '',
 			subtitle: '',
 			bio: '',
+			gender: '',
 			age: 0,
+			heightCm: 0,
+			occupation: '',
 			city: '',
 			distance: '',
 			verified: false,
@@ -318,8 +321,19 @@
 
 	function providerMeta(item: ProviderDetail): string {
 		const parts: string[] = []
+		if (item.gender == 'MALE') {
+			parts.push('男')
+		} else if (item.gender == 'FEMALE') {
+			parts.push('女')
+		}
 		if (item.age > 0) {
 			parts.push(item.age.toString() + ' 岁')
+		}
+		if (item.heightCm > 0) {
+			parts.push(item.heightCm.toString() + 'cm')
+		}
+		if (item.occupation.length > 0) {
+			parts.push(item.occupation)
 		}
 		if (item.city.length > 0) {
 			parts.push(item.city)
@@ -365,7 +379,10 @@
 			themeTitle: source.themeTitle,
 			subtitle: source.subtitle,
 			bio: source.bio,
+			gender: source.gender,
 			age: source.age,
+			heightCm: source.heightCm,
+			occupation: source.occupation,
 			city: source.city,
 			distance: source.distance,
 			verified: source.verified,

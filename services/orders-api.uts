@@ -204,8 +204,29 @@ function mapQuote(data: any): OrderQuoteData {
     payableAmountMinor: numberValue(data, 'payable_amount_minor'),
     payableDisplay: stringValue(data, 'payable_display'),
     serviceVersion: numberValue(data, 'service_version'),
-    slotVersion: numberValue(data, 'slot_version')
+    slotVersion: numberValue(data, 'slot_version'),
+    bookingMode: stringValue(data, 'booking_mode'),
+    startAt: stringValue(data, 'start_at'),
+    endAt: stringValue(data, 'end_at'),
+    durationMinutes: numberValue(data, 'duration_minutes')
   }
+}
+
+// 下单/报价业务错误映射为用户可读提示
+function orderFriendlyError(result: HttpResult): string {
+  const body = result.body
+  const code = body == null ? '' : stringValue(body, 'code')
+  if (code == 'PROVIDER_NOT_ACCEPTING_ORDERS') {
+    return '服务者当前不接受新预约'
+  }
+  if (code == 'ORDER_INVALID') {
+    return '该时间段已有预约'
+  }
+  if (code == 'ORDER_VERSION_CONFLICT') {
+    return '服务信息已更新，请刷新后重试'
+  }
+  const message = businessMessage(result)
+  return message.length > 0 ? message : '预约请求失败，请稍后重试'
 }
 
 // 订单优惠券摘要（OrderResponse.coupon；未用券时为空）
@@ -304,6 +325,18 @@ function orderSlot(data: any): any {
   return data == null ? null : data['schedule_slot']
 }
 
+// 预约时长展示：新版 TIME_RANGE 用 schedule_slot.duration_minutes，旧版/无值回退服务时长
+function scheduleDurationLabel(slot: any, service: any): string {
+  const scheduleMinutes = numberValue(slot, 'duration_minutes')
+  if (scheduleMinutes > 0) {
+    if (scheduleMinutes % 60 == 0) {
+      return (scheduleMinutes / 60).toString() + ' 小时'
+    }
+    return scheduleMinutes.toString() + ' 分钟'
+  }
+  return numberValue(service, 'duration_minutes').toString() + ' 分钟'
+}
+
 function meetingLocation(data: any): any {
   return data == null ? null : data['meeting_location']
 }
@@ -366,7 +399,7 @@ function mapOrderListItem(data: any): OrderListItem {
     amount: '¥' + moneyFromOrder(data, 'payable_amount_minor'),
     payableAmountMinor: numberValue(data['price'], 'payable_amount_minor'),
     servicePrice: '¥' + (numberValue(service['price'], 'amount_minor') / 100).toFixed(2),
-    serviceDuration: numberValue(service, 'duration_minutes').toString() + ' 分钟',
+    serviceDuration: scheduleDurationLabel(slot, service),
     couponName: orderCouponName(data, numberValue(data['price'], 'discount_amount_minor')),
     discountAmount: orderDiscountLabel(data),
     actionLabel: orderActionLabel(currentStatus, reviewStatus)
@@ -396,7 +429,7 @@ function mapOrderDetail(data: any): OrderDetail {
     statusDescription: stringValue(nextAction, 'label').length > 0 ? stringValue(nextAction, 'label') : orderStatusDescription(currentStatus, stringValue(data, 'reject_reason')),
     serviceTitle: stringValue(service, 'title'),
     serviceLocation: stringValue(service, 'location_type') == 'ONLINE' ? '线上服务' : '公共场所见面',
-    serviceDuration: numberValue(service, 'duration_minutes').toString() + ' 分钟',
+    serviceDuration: scheduleDurationLabel(slot, service),
     servicePrice: '¥' + (numberValue(service['price'], 'amount_minor') / 100).toFixed(2),
     serviceCover: serviceCover(service),
     appointmentDate: apiDate(stringValue(slot, 'start_at')),
@@ -581,20 +614,25 @@ export function rejectProviderOrder(orderNo: string, expectedVersion: number, re
   })
 }
 
-export function quoteBookingOrder(serviceId: string, slotId: string, couponNo: string = ''): Promise<OrderQuoteResult> {
+export function quoteBookingOrder(serviceId: string, startAt: string, durationMinutes: number, couponNo: string = '', locationSelectionToken: string = ''): Promise<OrderQuoteResult> {
+  // 新版时间区间预约：start_at + duration_minutes（60 分钟倍数）；不再传 slot_id
   const quoteBody: any = {
     service_id: serviceId,
-    slot_id: slotId
+    start_at: startAt,
+    duration_minutes: durationMinutes
   }
   if (couponNo.length > 0) {
     quoteBody['coupon_no'] = couponNo
+  }
+  if (locationSelectionToken.length > 0) {
+    quoteBody['location_selection_token'] = locationSelectionToken
   }
   return requestPost('/orders/quotes/', quoteBody, 'faceto-order-quote-' + Date.now().toString() + '-' + quoteSeq().toString(), getAccessToken()).then((result: HttpResult) => {
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
       return {
         ok: false,
         code: 'BOOKING_ORDER_QUOTE_FAILED',
-        message: businessMessage(result),
+        message: orderFriendlyError(result),
         quote: null
       }
     }
@@ -618,19 +656,20 @@ export function quoteBookingOrder(serviceId: string, slotId: string, couponNo: s
 
 export function createBookingOrder(
   serviceId: string,
-  slotId: string,
+  startAt: string,
+  durationMinutes: number,
   note: string,
   expectedServiceVersion: number,
-  expectedSlotVersion: number,
   locationSelectionToken: string,
   couponNo: string = ''
 ): Promise<BookingOrderResult> {
+  // 新版时间区间预约：不再传 slot_id / expected_slot_version
   const createBody: any = {
     service_id: serviceId,
-    slot_id: slotId,
+    start_at: startAt,
+    duration_minutes: durationMinutes,
     note: note,
     expected_service_version: expectedServiceVersion,
-    expected_slot_version: expectedSlotVersion,
     location_selection_token: locationSelectionToken
   }
   if (couponNo.length > 0) {
@@ -638,7 +677,7 @@ export function createBookingOrder(
   }
   return requestPost('/orders/', createBody, 'faceto-order-create-' + Date.now().toString() + '-' + quoteSeq().toString(), getAccessToken()).then((result: HttpResult) => {
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
-      return failedOrder(businessMessage(result), 'BOOKING_ORDER_CREATE_FAILED')
+      return failedOrder(orderFriendlyError(result), 'BOOKING_ORDER_CREATE_FAILED')
     }
     const data = payload(result.body)
     if (data == null) {

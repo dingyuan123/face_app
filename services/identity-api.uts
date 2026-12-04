@@ -23,7 +23,16 @@ function mediaUrl(media: any): string {
   if (value.length == 0) {
     return ''
   }
-  if (value.startsWith('http://') || value.startsWith('https://')) {
+  if (value.startsWith('https://')) {
+    return value
+  }
+  if (value.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && value.startsWith('http://' + secureHost)) {
+      return 'https://' + value.substring(7)
+    }
     return value
   }
   return API_CONFIG.origin + value

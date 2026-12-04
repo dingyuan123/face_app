@@ -15,6 +15,7 @@
 
 		<swiper
 			v-else
+			:key="swiperKey"
 			class="moment-swiper"
 			:current="currentMoment"
 			:vertical="true"
@@ -24,22 +25,18 @@
 			<swiper-item v-for="(item, index) in moments" :key="item.id">
 				<view class="video-area">
 					<video
-						v-if="item.videoUrl.length > 0 && index == currentMoment"
+						v-if="item.videoUrl.length > 0 && (index != currentMoment || index == videoMountIndex)"
 						class="video-cover"
 						:id="'moment-video-' + item.id"
 						:src="item.videoUrl"
-						:poster="item.coverImage"
-						:autoplay="true"
+						:autoplay="index == videoMountIndex"
+						:loop="true"
 						:controls="false"
 						:muted="muted"
-						:loop="true"
-						:show-play-btn="false"
-						:show-center-play-btn="false"
-						:show-fullscreen-btn="false"
-						:show-progress="false"
-						:enable-progress-gesture="false"
 						@click="togglePlay"
 						@play="onVideoPlay"
+						@loadedmetadata="onVideoReady"
+						@error="onVideoError"
 					></video>
 					<scroll-view v-else-if="item.mediaUrls.length > 0" class="media-scroll" direction="horizontal" :show-scrollbar="false">
 						<view class="media-track">
@@ -53,16 +50,17 @@
 						</view>
 					</scroll-view>
 					<image v-else class="video-cover" :src="item.coverImage" mode="aspectFill"></image>
+					<image v-if="item.videoUrl.length > 0 && (index != currentMoment || index == videoMountIndex) && !coverHidden" class="video-cover video-poster-layer" :src="item.coverImage" mode="aspectFill"></image>
 					<view class="video-shade"></view>
 					<view class="media-tap-layer" @click.stop="togglePlay"></view>
 
 					<view class="topbar">
 						<view class="circle-button" @click="goBack">
-							<image class="ui-icon" src="/static/ui/icon-back.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
+							<image class="ui-icon" src="/static/ui/icon-back-white.png" mode="aspectFit" style="width: 40rpx; height: 40rpx;"></image>
 						</view>
 						<text class="topbar-title">动态</text>
 						<view class="circle-button" @click="openMore">
-							<image class="ui-icon" src="/static/ui/icon-more.png" mode="aspectFit" style="width: 42rpx; height: 42rpx;"></image>
+							<image class="ui-icon" src="/static/moments/icon-more.png" mode="aspectFit" style="width: 42rpx; height: 42rpx;"></image>
 						</view>
 					</view>
 
@@ -81,19 +79,19 @@
 							<text class="action-count">{{ formatCount(item.likeCount) }}</text>
 						</view>
 						<view class="action-item" @click="openComments">
-							<text class="action-symbol">♧</text>
+							<image class="action-symbol-image" src="/static/moments/icon-comment.png" mode="aspectFit"></image>
 							<text class="action-count">{{ item.commentCount }}</text>
 						</view>
 						<view class="action-item" @click="shareMoment">
-							<image class="ui-icon" src="/static/ui/icon-share.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
+							<image class="ui-icon" src="/static/ui/icon-share-arrow.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 							<text class="action-count">分享</text>
 						</view>
 						<view v-if="item.serviceId.length > 0" class="action-item" @click="openService(item.serviceId)">
-							<text class="action-symbol">▤</text>
+							<image class="ui-icon" src="/static/ui/icon-service.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
 							<text class="action-count">服务</text>
 						</view>
 						<view v-if="item.videoUrl.length > 0" class="action-item sound" @click="toggleSound">
-							<text class="action-symbol">{{ muted ? '♩' : '♫' }}</text>
+							<image class="action-symbol-image" :src="muted ? '/static/moments/icon-muted.png' : '/static/moments/icon-sound-on.png'" mode="aspectFit"></image>
 							<text class="action-count">原声</text>
 						</view>
 					</view>
@@ -126,9 +124,10 @@
 					</view>
 
 					<view v-if="item.videoUrl.length > 0" class="sound-tip">
+						<image class="sound-tip-icon" src="/static/moments/icon-sound-original.png" mode="aspectFit"></image>
 						<text class="sound-tip-text">默认静音 · 点击开启声音</text>
 						<view class="sound-button" @click="toggleSound">
-							<text class="sound-button-text">{{ muted ? '⌁' : '♫' }}</text>
+							<image class="sound-button-icon" :src="muted ? '/static/moments/icon-muted.png' : '/static/moments/icon-sound-on.png'" mode="aspectFit"></image>
 						</view>
 					</view>
 				</view>
@@ -214,10 +213,17 @@
 
 	const moments = ref<PublicMomentDetail[]>([])
 	const currentMoment = ref(0)
+	const swiperKey = ref(0)
 	const loading = ref(false)
 	const loadError = ref('')
 	const paused = ref(false)
 	const muted = ref(true)
+	const playing = ref(false)
+	// 视频元素延迟挂载索引：等切换动画/页面稳定后再创建播放器（iOS 对过渡期创建的视频不自动播放）
+	const videoMountIndex = ref(-1)
+	// 封面覆盖层：播放真正开始（@play）后隐藏，露出视频画面；
+	// 用户暂停时保持隐藏（显示暂停帧），切换动态时复位
+	const coverHidden = ref(false)
 	const hasPrevious = ref(false)
 	const hasNext = ref(false)
 	const requestedMomentId = ref('')
@@ -234,7 +240,6 @@
 	const commentsBusy = ref(false)
 	const likeBusy = ref(false)
 	const followBusy = ref(false)
-	const videoContexts = new Map<string, VideoContext>()
 
 	onLoad((options) => {
 		if (options == null) {
@@ -332,6 +337,10 @@
 		}
 		currentMoment.value = index
 		paused.value = false
+		playing.value = false
+		coverHidden.value = false
+		// 打开动态/加载完成后：延迟挂载视频元素再自动播放
+		mountCurrentVideo()
 	}
 
 	function loadBoundaryNeighbors() {
@@ -362,14 +371,65 @@
 				return
 			}
 			requestedMomentId.value = id
-			applyNeighbors(result, current)
+			// 边界加载只做追加/前插合并，不整体重建窗口：
+			// 整体重建会让当前动态的下标变化，:current 跟着跳变，
+			// 表现为“切走后又弹回当前动态”的切换动画（本 bug 的根因）
+			if (currentMoment.value >= moments.value.length - 1) {
+				const nextItem = result.next
+				if (nextItem != null) {
+					mergeNextMoment(nextItem)
+				}
+				return
+			}
+			const previousItem = result.previous
+			if (previousItem != null) {
+				mergePreviousMoment(previousItem)
+			}
 		})
+	}
+
+	// 向后追加下一条：当前下标不变，swiper 不产生任何跳动，视频/封面不重建
+	function mergeNextMoment(next: PublicMomentDetail) {
+		for (let i = 0; i < moments.value.length; i++) {
+			if (moments.value[i].id == next.id) {
+				return
+			}
+		}
+		const items: PublicMomentDetail[] = []
+		for (let i = 0; i < moments.value.length; i++) {
+			items.push(moments.value[i])
+		}
+		items.push(next)
+		moments.value = items
+	}
+
+	// 向前插入上一条：当前下标 +1，用新的 key 静默重建 swiper（直接定位到当前项，不播切换动画）
+	function mergePreviousMoment(previousMoment: PublicMomentDetail) {
+		for (let i = 0; i < moments.value.length; i++) {
+			if (moments.value[i].id == previousMoment.id) {
+				return
+			}
+		}
+		const items: PublicMomentDetail[] = []
+		items.push(previousMoment)
+		for (let i = 0; i < moments.value.length; i++) {
+			items.push(moments.value[i])
+		}
+		moments.value = items
+		currentMoment.value = currentMoment.value + 1
+		swiperKey.value = swiperKey.value + 1
+		videoMountIndex.value = -1
+		coverHidden.value = false
+		mountCurrentVideo()
 	}
 
 	function onMomentChange(event: any) {
 		const previous = currentMoment.value
-		releaseVideo(previous)
+		// 只暂停不释放：前后动态的视频保持已缓冲数据，上下滑动切换秒开
+		pauseVideoAt(previous)
 		currentMoment.value = event.detail.current
+		playing.value = false
+		coverHidden.value = false
 		showComments.value = false
 		comments.value = []
 		commentsError.value = ''
@@ -377,6 +437,8 @@
 		if ((currentMoment.value == 0 && hasPrevious.value) || (currentMoment.value >= moments.value.length - 1 && hasNext.value)) {
 			loadBoundaryNeighbors()
 		}
+		// 上下滑动切换后：延迟挂载视频元素再自动播放（loadedmetadata 就绪后也会再拉起）
+		mountCurrentVideo()
 	}
 
 	function providerInitial(name: string): string {
@@ -483,6 +545,19 @@
 		})
 	}
 
+	// 暂停指定动态的视频（保留缓冲数据，便于快速切回）
+	function pauseVideoAt(index: number) {
+		if (index < 0 || index >= moments.value.length) {
+			return
+		}
+		const item = moments.value[index]
+		if (item.videoUrl.length == 0) {
+			return
+		}
+		const context = getVideoContext(index)
+		context.pause()
+	}
+
 	function releaseVideo(index: number) {
 		if (index < 0 || index >= moments.value.length) {
 			return
@@ -492,25 +567,180 @@
 			return
 		}
 		const id = 'moment-video-' + item.id
-		const context = videoContexts.get(id)
-		if (context != null) {
-			context.stop()
-			videoContexts.delete(id)
-		}
+		const context = uni.createVideoContext(id) as VideoContext
+		context.stop()
 	}
 
 	function getVideoContext(index: number): VideoContext {
+		// 每次调用都创建全新上下文：iOS 上“提前创建”的句柄绑定不到随后才完成布局的元素，
+		// 被缓存的死句柄会让后续所有 play() 静默无效（安卓容忍、iOS 不容忍）
 		const id = 'moment-video-' + moments.value[index].id
-		let context = videoContexts.get(id)
-		if (context == null) {
-			context = uni.createVideoContext(id) as VideoContext
-			videoContexts.set(id, context)
-		}
+		const context = uni.createVideoContext(id) as VideoContext
+		console.log('moment video context created', id)
 		return context
 	}
 
 	function onVideoPlay() {
 		paused.value = false
+		playing.value = true
+		coverHidden.value = true
+		console.log('moment video playing')
+	}
+
+	// 视频元数据就绪（播放器可用）后再拉起播放，这是最可靠的自动播放时机；
+	// 仅靠 autoplay 属性/短延时 play() 在部分真机上会被就绪时序吞掉
+	function onVideoReady() {
+		const item = currentMomentData()
+		if (item == null || item.videoUrl.length == 0) {
+			return
+		}
+		if (paused.value) {
+			return
+		}
+		console.log('moment video ready', item.id)
+		playCurrentVideo()
+	}
+
+	function onVideoError(event: any) {
+		// 真机排障：打印视频加载错误详情（URL 过期/格式/网络都可能出现）
+		console.log('moment video error', event)
+	}
+
+	// 当前视频自动播放：等元素挂载后显式调用 play()。
+	// 仅靠 <video :autoplay="true"> 在部分平台/机型不触发，这里统一兜底，确保进入/滑动到视频动态即自动播放（静音态）
+	let playAttemptToken = 0
+
+	// 解析签名地址的 expires（秒级时间戳）：剩余不足 120 秒视为即将过期。
+	// iOS 加载慢，地址中途过期（服务端返回 410）会导致“永远加载不完、无就绪无报错”
+	function videoExpirySoon(url: string): boolean {
+		const marker = 'expires='
+		const index = url.indexOf(marker)
+		if (index < 0) {
+			return false
+		}
+		let digits = ''
+		for (let i = index + marker.length; i < url.length; i++) {
+			const ch = url.substring(i, i + 1)
+			if (ch >= '0' && ch <= '9') {
+				digits = digits + ch
+			} else {
+				break
+			}
+		}
+		if (digits.length == 0) {
+			return false
+		}
+		const expiresMs = Number(digits) * 1000
+		return expiresMs - Date.now() < 120000
+	}
+
+	// 播放前换新签名地址：重新拉取动态详情，用最新的 display_url 替换当前项
+	function refreshCurrentVideoUrl(index: number): Promise<boolean> {
+		const item = moments.value[index]
+		if (item == null) {
+			return new Promise<boolean>((resolve) => {
+				resolve(false)
+			})
+		}
+		return getPublicMomentDetail(item.id).then((detailResult: PublicMomentDetailResult) => {
+			if (!detailResult.ok || detailResult.moment == null) {
+				return false
+			}
+			replaceMoment(item.id, detailResult.moment)
+			console.log('moment video url refreshed', item.id)
+			return true
+		})
+	}
+
+	// 延迟创建视频元素：切换/加载完成后先等 350ms 让渲染与转场稳定，
+	// 再挂载全新 <video>（自带 autoplay），随后走多档重试拉起——
+	// iOS 对“转场期间创建的视频”不会自动播放，等加载完再用函数操作播放是可靠做法
+	function mountCurrentVideo() {
+		videoMountIndex.value = -1
+		playAttemptToken = playAttemptToken + 1
+		const index = currentMoment.value
+		const item = currentMomentData()
+		if (item == null || item.videoUrl.length == 0) {
+			return
+		}
+		const refreshNeeded = videoExpirySoon(item.videoUrl)
+		console.log('moment video url window', refreshNeeded ? 'refreshing' : 'fresh')
+		if (refreshNeeded) {
+			// 即将过期：先续签新地址再挂载播放，给 iOS 慢加载留足完整有效期
+			refreshCurrentVideoUrl(index).then(() => {
+				mountVideoElement(index)
+			})
+			return
+		}
+		mountVideoElement(index)
+	}
+
+	function mountVideoElement(index: number) {
+		setTimeout(() => {
+			if (index != currentMoment.value) {
+				return
+			}
+			const item = currentMomentData()
+			if (item == null || item.videoUrl.length == 0) {
+				return
+			}
+			videoMountIndex.value = index
+			console.log('moment video mount', item.id)
+			// 诊断：查询视频元素的真实布局尺寸
+			const mountId = item.id
+			setTimeout(() => {
+				const query = uni.createSelectorQuery()
+				query.select('#moment-video-' + mountId).boundingClientRect()
+				query.exec((result: Array<any>) => {
+					console.log('moment video rect', JSON.stringify(result))
+				})
+			}, 500)
+			playCurrentVideo()
+		}, 350)
+	}
+
+	function playCurrentVideo() {
+		const item = currentMomentData()
+		if (item == null) {
+			return
+		}
+		// 排障日志：确认视频地址是否识别到（videoUrl 为空说明媒体映射未识别出视频）
+		console.log('moment video state', item.id, item.videoUrl.length > 0 ? 'has-video' : 'no-video', item.videoUrl)
+		if (item.videoUrl.length == 0) {
+			return
+		}
+		// iOS/Android 播放器就绪时序差异大：按多档延时重试拉起，直到真正播起来（onVideoPlay）；
+		// 用户手动暂停或切换动态后，旧的重试批次自动作废
+		const index = currentMoment.value
+		paused.value = false
+		playAttemptToken = playAttemptToken + 1
+		const token = playAttemptToken
+		// iOS 元数据就绪可能晚至数秒：重试窗口拉长到 12s，加载完后由其中一次函数调用拉起播放
+		const delays = [0, 300, 800, 1500, 2500, 4000, 6000, 9000, 12000]
+		for (let i = 0; i < delays.length; i++) {
+			const delay = delays[i]
+			setTimeout(() => {
+				if (token != playAttemptToken) {
+					return
+				}
+				if (index != currentMoment.value || paused.value) {
+					return
+				}
+				const current = currentMomentData()
+				if (current == null || current.videoUrl.length == 0) {
+					return
+				}
+				if (playing.value) {
+					return
+				}
+				console.log('moment video play attempt', delay)
+				const context = getVideoContext(index)
+				context.play()
+				if (delay == 12000) {
+					console.log('moment video attempts exhausted', playing.value ? 'playing' : 'still-not-playing')
+				}
+			}, delay)
+		}
 	}
 
 	function togglePlay() {
@@ -519,12 +749,14 @@
 			return
 		}
 		const context = getVideoContext(currentMoment.value)
-		if (paused.value) {
-			context.play()
-			paused.value = false
-		} else {
+		// 以真实播放状态判断：未播放时点击即“开始播放”（iOS 首次点击体验修复）
+		if (playing.value) {
 			context.pause()
+			playing.value = false
 			paused.value = true
+		} else {
+			paused.value = false
+			context.play()
 		}
 	}
 
@@ -793,6 +1025,14 @@
 		background-color: #102A31;
 	}
 
+	.video-poster-layer {
+		position: absolute;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+	}
+
 	.video-cover {
 		width: 100%;
 		height: 100%;
@@ -913,6 +1153,22 @@
 		font-size: 16px;
 		line-height: 16px;
 		color: #FFFFFF;
+	}
+
+	.action-symbol-image {
+		width: 44rpx;
+		height: 44rpx;
+	}
+
+	.sound-tip-icon {
+		width: 28rpx;
+		height: 28rpx;
+		margin-right: 10rpx;
+	}
+
+	.sound-button-icon {
+		width: 30rpx;
+		height: 30rpx;
 	}
 
 	.action-item {

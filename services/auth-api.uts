@@ -14,6 +14,7 @@ import {
   getAccessToken,
   getRefreshToken,
   logout as clearLocalSession,
+  sessionState,
   setAuthSession,
   setBackendSessionState
 } from '../state/session-state.uts'
@@ -83,7 +84,17 @@ function withReferralContext(body: any): any {
   return body
 }
 
-function parseLoginResponse(result: HttpResult): ActionOutcome {
+// 第三方登录（微信/Apple）后待绑定手机号的临时令牌：
+// 绑定完成前不建立登录态（不计入已登录），令牌仅驻留内存供绑定接口使用；绑定成功后清空
+let pendingBindingAccessToken = ''
+let pendingBindingRefreshToken = ''
+
+function clearPendingBinding() {
+  pendingBindingAccessToken = ''
+  pendingBindingRefreshToken = ''
+}
+
+function parseLoginResponse(result: HttpResult, deferPhoneBinding: boolean = false): ActionOutcome {
 	console.log(result);
   if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
     return {
@@ -108,6 +119,20 @@ function parseLoginResponse(result: HttpResult): ActionOutcome {
     id: userPublicId,
     displayName: phoneMasked.length > 0 ? phoneMasked : 'FaceTo 用户'
   }
+  // 第三方登录未绑定手机号：绑定流程未完成不计入登录状态。
+  // 仅暂存令牌供 /users/me/phone-binding/ 使用，不写入会话（页面仍为游客态）
+  const requiresBinding = data['requires_phone_binding'] == true
+  if (deferPhoneBinding && requiresBinding) {
+    pendingBindingAccessToken = accessToken
+    pendingBindingRefreshToken = refreshToken
+    sessionState.requiresPhoneBinding = true
+    return {
+      ok: true,
+      code: 'PHONE_BINDING_REQUIRED',
+      message: '请先绑定手机号完成登录'
+    }
+  }
+  clearPendingBinding()
   // Token 由 session-state 持久化，后续 API 客户端统一读取。
   setAuthSession(
     user,
@@ -185,8 +210,16 @@ export function requestWechatLogin(): Promise<ActionOutcome> {
           state: authResult.state,
           platform: platform
         }), createIdempotencyKey('faceto-wechat', code), '', false).then((result: HttpResult) => {
-          const loginResult = parseLoginResponse(result)
+          // defer=true：返回需绑定手机号时不建立登录态，仅暂存令牌进入绑定流程
+          const loginResult = parseLoginResponse(result, true)
+          console.log('third-party login parsed', loginResult.code, sessionState.requiresPhoneBinding)
+          console.log('third-party login parsed', loginResult.code, sessionState.requiresPhoneBinding)
           if (!loginResult.ok) {
+            resolve(loginResult)
+            return
+          }
+          if (loginResult.code == 'PHONE_BINDING_REQUIRED') {
+            // 绑定手机号完成前不计入登录状态，也不做身份同步
             resolve(loginResult)
             return
           }
@@ -269,8 +302,14 @@ export function requestAppleLogin(): Promise<ActionOutcome> {
           body['authorization_code'] = authorizationCode
         }
         requestPost('/auth/apple/login/', body, createIdempotencyKey('faceto-apple', nonce), '', false).then((result: HttpResult) => {
-          const loginResult = parseLoginResponse(result)
+          // defer=true：返回需绑定手机号时不建立登录态，仅暂存令牌进入绑定流程
+          const loginResult = parseLoginResponse(result, true)
           if (!loginResult.ok) {
+            resolve(loginResult)
+            return
+          }
+          if (loginResult.code == 'PHONE_BINDING_REQUIRED') {
+            // 绑定手机号完成前不计入登录状态，也不做身份同步
             resolve(loginResult)
             return
           }
@@ -311,10 +350,12 @@ export function loginWithPassword(phone: string, password: string): Promise<Acti
 
 // 第三方登录后绑定手机号；绑定成功后后端返回新的会话令牌。
 export function bindPhoneNumber(phone: string, code: string): Promise<ActionOutcome> {
+  // 绑定流程可能发生在“未计入登录态”阶段：此时用第三方登录暂存的临时令牌调用绑定接口
+  const bindingToken = pendingBindingAccessToken.length > 0 ? pendingBindingAccessToken : getAccessToken()
   return requestPost('/users/me/phone-binding/', withReferralContext({
     phone: phone,
     code: code
-  }), createIdempotencyKey('faceto-phone-bind', phone), getAccessToken(), false).then((result: HttpResult) => {
+  }), createIdempotencyKey('faceto-phone-bind', phone), bindingToken, false).then((result: HttpResult) => {
     const bindingResult = parseLoginResponse(result)
     if (!bindingResult.ok) {
       return bindingResult

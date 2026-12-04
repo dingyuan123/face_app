@@ -54,11 +54,22 @@
 						</view>
 					<!-- </view> -->
 				</scroll-view>
-				<view class="time-row" @click="chooseTime">
+				<text class="field-label">开始时间</text>
+				<scroll-view class="hour-scroll" direction="horizontal" :show-scrollbar="false">
+					<view v-for="hour in startHours" :key="hour" class="hour-item" :class="selectedStartHour == hour ? 'hour-active' : ''" @click="selectStartHour(hour)">
+						<text class="hour-text" :class="selectedStartHour == hour ? 'hour-text-active' : ''">{{ hour }}</text>
+					</view>
+				</scroll-view>
+				<text class="field-label">预约时长</text>
+				<view class="duration-row">
+					<view v-for="hours in durationOptions" :key="hours" class="duration-item" :class="selectedDurationHours == hours ? 'duration-active' : ''" @click="selectDuration(hours)">
+						<text class="duration-text" :class="selectedDurationHours == hours ? 'duration-text-active' : ''">{{ hours }} 小时</text>
+					</view>
+				</view>
+				<view class="time-row">
 					<image class="ui-icon" src="/static/ui/icon-time.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 					<text class="time-value">{{ order.timeRange }}</text>
 					<text class="time-meta">共{{ order.duration }}</text>
-					<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 28rpx; height: 28rpx;"></image>
 				</view>
 				<text class="tip-text">请提前10分钟到店，和助教从容见面。</text>
 			</view>
@@ -162,28 +173,6 @@
 		</view>
 		</scroll-view>
 
-		<view v-if="showSlotPicker" class="slot-overlay" @click="showSlotPicker = false">
-			<view class="slot-panel" @click.stop="noop">
-				<view class="slot-panel-head">
-					<text class="slot-panel-title">选择预约时间</text>
-					<view class="slot-panel-close" @click="showSlotPicker = false">
-						<image class="ui-icon" src="/static/ui/icon-close.png" mode="aspectFit" style="width: 38rpx; height: 38rpx;"></image>
-					</view>
-				</view>
-				<scroll-view class="slot-panel-scroll" direction="vertical" :show-scrollbar="false">
-					<view v-if="slotOptions.length == 0" class="slot-empty">
-						<text class="slot-empty-text">当天暂无可预约时间</text>
-					</view>
-					<view v-else>
-						<view v-for="slot in slotOptions" :key="slot.id" class="slot-option" :class="selectedSlotId == slot.id ? 'slot-option-active' : ''" @click="selectSlot(slot)">
-							<text class="slot-option-time">{{ slotTimeLabel(slot) }}</text>
-							<text class="slot-option-service">{{ slot.serviceTitle.length > 0 ? slot.serviceTitle : '可预约' }}</text>
-						</view>
-					</view>
-				</scroll-view>
-			</view>
-		</view>
-
 		<view class="submit-bar">
 			<view class="submit-total">
 				<text class="submit-total-label">合计（含服务费）</text>
@@ -236,7 +225,6 @@
 	import {
 		createBookingOrder,
 		getCouponsData,
-		getProviderAvailability,
 		getProviderDetail,
 		getWalletData,
 		payBookingOrder,
@@ -249,8 +237,6 @@
 		CouponItem,
 		CouponListResult,
 		OrderQuoteResult,
-		ProviderAvailabilityItem,
-		ProviderAvailabilityListResult,
 		ProviderPublicDetailResult,
 		WalletLoadResult
 	} from '../../types/models.uts'
@@ -271,8 +257,8 @@
 			locationName: '公共场所见面',
 			locationAddress: '具体地点由服务者确认',
 			locationTip: '请在公共场所见面',
-			selectedSlotId: '',
-			selectedSlotVersion: 0,
+			startAt: '',
+			durationMinutes: 0,
 			selectedDate: '',
 			selectedTime: '',
 			timeRange: '请选择预约时间',
@@ -291,12 +277,12 @@
 
 	const order = ref<BookingDraft>(emptyBookingDraft())
 	const bookingDates = ref<BookingDateOption[]>([])
-	const availableSlots = ref<ProviderAvailabilityItem[]>([])
-	const slotOptions = ref<ProviderAvailabilityItem[]>([])
+	const startHours = ref<string[]>([])
+	const durationOptions = ref<number[]>([1, 2, 3, 4, 5, 6])
 	const selectedDate = ref('')
-	const selectedSlotId = ref('')
+	const selectedStartHour = ref('')
+	const selectedDurationHours = ref(1)
 	const dateSectionLabel = ref('')
-	const showSlotPicker = ref(false)
 	const paymentMethod = ref('余额支付')
 	const paymentMethodCode = ref('BALANCE')
 	const agreed = ref(true)
@@ -347,10 +333,6 @@
 		return dateLabel(date)
 	}
 
-	function slotTimeLabel(slot: ProviderAvailabilityItem): string {
-		return apiTime(slot.startAt) + ' - ' + apiTime(slot.endAt)
-	}
-
 	function dateValue(date: string): string {
 		return Number(date.substring(8, 10)).toString()
 	}
@@ -372,66 +354,72 @@
 		bookingDates.value = options
 		selectedDate.value = dateFromToday(0)
 		dateSectionLabel.value = dateSection(selectedDate.value)
+		// 开始时间：08:00 - 22:00 整点可选；默认 10:00、时长 1 小时
+		const hours: string[] = []
+		for (let h = 8; h <= 22; h++) {
+			hours.push(pad2(h) + ':00')
+		}
+		startHours.value = hours
+		selectedStartHour.value = '10:00'
+		selectedDurationHours.value = 1
+		applyTimeSelection()
 	}
 
-	function clearSlotSelection() {
-		selectedSlotId.value = ''
-		order.value.selectedSlotId = ''
-		order.value.selectedSlotVersion = 0
-		order.value.selectedDate = ''
-		order.value.selectedTime = ''
-		order.value.timeRange = '请选择预约时间'
-		order.value.originalAmountLabel = '待计算'
-		order.value.platformFeeLabel = '待计算'
-		order.value.totalAmountLabel = '金额待计算'
-		order.value.originalAmountMinor = 0
-		order.value.discountAmountMinor = 0
-		order.value.platformFeeAmountMinor = 0
-		order.value.payableAmountMinor = 0
+	// ===== 新版时间区间预约：开始时间 + 时长（不再选时段/多小时单元） =====
+	function pad2(value: number): string {
+		return value < 10 ? '0' + value.toString() : value.toString()
+	}
+
+	// 组装 start_at（ISO8601 带本地时区，如 2026-12-05T14:00:00+08:00）
+	function buildStartAt(): string {
+		let offsetMinutes = new Date().getTimezoneOffset()
+		let sign = '+'
+		if (offsetMinutes > 0) {
+			sign = '-'
+		}
+		const abs = Math.abs(offsetMinutes)
+		const offsetText = sign + pad2(Math.floor(abs / 60)) + ':' + pad2(abs % 60)
+		return selectedDate.value + 'T' + selectedStartHour.value + ':00' + offsetText
+	}
+
+	function hourAdd(hourText: string, hours: number): string {
+		const hourValue = Number(hourText.substring(0, 2))
+		const rest = hourText.substring(2)
+		return pad2((hourValue + hours) % 24) + rest
+	}
+
+	// 选择结果落库到草稿并刷新展示（金额由 loadQuote 试算）
+	function applyTimeSelection() {
+		if (selectedDate.value.length == 0 || selectedStartHour.value.length == 0) {
+			return
+		}
+		const durationMinutes = selectedDurationHours.value * 60
+		const endHour = hourAdd(selectedStartHour.value, selectedDurationHours.value)
+		order.value.startAt = buildStartAt()
+		order.value.durationMinutes = durationMinutes
+		order.value.selectedDate = selectedDate.value
+		order.value.selectedTime = selectedStartHour.value
+		order.value.timeRange = selectedStartHour.value + ' - ' + endHour
+		order.value.duration = selectedDurationHours.value.toString() + '小时'
 		order.value = draftCopy(order.value)
-	}
-
-	function loadAvailabilityForDate(date: string) {
-		clearSlotSelection()
-		loading.value = true
-		getProviderAvailability(order.value.providerId, date, '', '', order.value.serviceId).then((availabilityResult: ProviderAvailabilityListResult) => {
-			loading.value = false
-			if (!availabilityResult.ok) {
-				errorText.value = availabilityResult.message
-				slotOptions.value = []
-				return
-			}
-			errorText.value = ''
-			const options: ProviderAvailabilityItem[] = []
-			for (let i = 0; i < availabilityResult.items.length; i++) {
-				const item = availabilityResult.items[i]
-				if (item.status == 'OPEN' && (item.serviceId.length == 0 || item.serviceId == order.value.serviceId)) {
-					options.push(item)
-				}
-			}
-			slotOptions.value = options
-		})
-	}
-
-	function buildSlotOptions(date: string) {
-		const options: ProviderAvailabilityItem[] = []
-		slotOptions.value = options
 	}
 
 	function selectDateOption(option: BookingDateOption) {
 		selectedDate.value = option.date
 		dateSectionLabel.value = dateSection(option.date)
-		loadAvailabilityForDate(option.date)
+		applyTimeSelection()
+		loadQuote()
 	}
 
-	function selectSlot(slot: ProviderAvailabilityItem) {
-		selectedSlotId.value = slot.id
-		order.value.selectedSlotId = slot.id
-		order.value.selectedSlotVersion = slot.version
-		order.value.selectedDate = slot.startAt.substring(0, 10)
-		order.value.selectedTime = apiTime(slot.startAt)
-		order.value.timeRange = apiTime(slot.startAt) + ' - ' + apiTime(slot.endAt)
-		showSlotPicker.value = false
+	function selectStartHour(hour: string) {
+		selectedStartHour.value = hour
+		applyTimeSelection()
+		loadQuote()
+	}
+
+	function selectDuration(hours: number) {
+		selectedDurationHours.value = hours
+		applyTimeSelection()
 		loadQuote()
 	}
 
@@ -464,8 +452,8 @@
 			locationName: source.locationName,
 			locationAddress: source.locationAddress,
 			locationTip: source.locationTip,
-			selectedSlotId: source.selectedSlotId,
-			selectedSlotVersion: source.selectedSlotVersion,
+			startAt: source.startAt,
+			durationMinutes: source.durationMinutes,
 			selectedDate: source.selectedDate,
 			selectedTime: source.selectedTime,
 			timeRange: source.timeRange,
@@ -561,12 +549,12 @@
 	}
 
 	function loadQuote() {
-		if (order.value.serviceId.length == 0 || order.value.selectedSlotId.length == 0) {
+		if (order.value.serviceId.length == 0 || order.value.startAt.length == 0 || order.value.durationMinutes < 60) {
 			return
 		}
 		quoting.value = true
 		quoteError.value = ''
-		quoteBookingOrder(order.value.serviceId, order.value.selectedSlotId, selectedCouponNo.value).then((result: OrderQuoteResult) => {
+		quoteBookingOrder(order.value.serviceId, order.value.startAt, order.value.durationMinutes, selectedCouponNo.value, locationSelectionToken.value).then((result: OrderQuoteResult) => {
 			quoting.value = false
 			if (!result.ok || result.quote == null) {
 				// 用券报价失败（如未达门槛/已失效）：提示原因并回退为不用券重新试算
@@ -604,7 +592,6 @@
 			}
 			order.value.currency = quote.currency
 			order.value.serviceVersion = quote.serviceVersion
-			order.value.selectedSlotVersion = quote.slotVersion
 			order.value.originalAmountMinor = quote.originalAmountMinor
 			order.value.discountAmountMinor = quote.discountAmountMinor
 			discountLabel.value = moneyText(quote.discountAmountMinor, quote.currency)
@@ -614,7 +601,8 @@
 			order.value.servicePrice = moneyText(quote.hourlyAmountMinor, quote.currency) + '/小时'
 			order.value.servicePriceLabel = order.value.servicePrice
 			order.value.originalAmountLabel = moneyText(quote.originalAmountMinor, quote.currency)
-			order.value.duration = quote.bookingUnitCount.toString() + '小时'
+			// 时长以服务端试算为准（duration_minutes 为分钟）
+			order.value.duration = quote.durationMinutes >= 60 ? (quote.durationMinutes / 60).toString() + '小时' : order.value.duration
 			order.value.platformFeeLabel = moneyText(quote.platformFeeAmountMinor, quote.currency)
 			// payable_display 不带货币符号（如 "58.00"），统一用 moneyText 保证带 ¥ 显示
 			order.value.totalAmountLabel = moneyText(quote.payableAmountMinor, quote.currency)
@@ -696,7 +684,7 @@
 				}
 			}
 			initializeBookingDates()
-			loadAvailabilityForDate(dateFromToday(0))
+			loadQuote()
 				getWalletData().then((walletResult: WalletLoadResult) => {
 					loading.value = false
 					if (walletResult.ok && walletResult.summary != null) {
@@ -709,14 +697,6 @@
 	function onNoteInput(event: InputEvent) {
 		note.value = event.detail.value
 		order.value.note = note.value
-	}
-
-	function chooseTime() {
-		showSlotPicker.value = true
-	}
-
-	function selectSlotFromPicker(slot: ProviderAvailabilityItem) {
-		selectSlot(slot)
 	}
 
 	function chooseLocation() {
@@ -852,9 +832,9 @@
 			})
 			return
 		}
-		if (order.value.selectedSlotId.length == 0) {
+		if (order.value.startAt.length == 0 || order.value.durationMinutes < 60) {
 			uni.showToast({
-				title: '请选择预约时间',
+				title: '请选择预约开始时间与时长',
 				position: 'bottom',
 				icon: 'none'
 			})
@@ -868,9 +848,9 @@
 			})
 			return
 		}
-		if (order.value.serviceVersion < 1 || order.value.selectedSlotVersion < 1) {
+		if (order.value.serviceVersion < 1) {
 			uni.showToast({
-				title: '服务或时段信息已变化，请刷新后重试',
+				title: '服务信息已更新，请刷新后重试',
 				position: 'bottom',
 				icon: 'none'
 			})
@@ -882,10 +862,10 @@
 		})
 		createBookingOrder(
 			order.value.serviceId,
-			order.value.selectedSlotId,
+			order.value.startAt,
+			order.value.durationMinutes,
 			note.value,
 			order.value.serviceVersion,
-			order.value.selectedSlotVersion,
 			locationSelectionToken.value,
 			selectedCouponNo.value
 		).then((createResult: BookingOrderResult) => {
@@ -1150,6 +1130,73 @@
 
 	.date-value-active {
 		color: $facetof-color-primary;
+	}
+
+	.field-label {
+		margin-top: 24rpx;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #253047;
+	}
+
+	.hour-scroll {
+		margin-top: 16rpx;
+		flex-direction: row;
+	}
+
+	.hour-item {
+		height: 72rpx;
+		margin-right: 16rpx;
+		padding: 0 28rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF2ED;
+		border-radius: 20rpx;
+	}
+
+	.hour-active {
+		background-color: #FD5A6B;
+	}
+
+	.hour-text {
+		font-size: 27rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.hour-text-active {
+		color: #FFFFFF;
+	}
+
+	.duration-row {
+		margin-top: 16rpx;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.duration-item {
+		height: 72rpx;
+		margin-right: 16rpx;
+		margin-bottom: 12rpx;
+		padding: 0 30rpx;
+		align-items: center;
+		justify-content: center;
+		background-color: #FFF2ED;
+		border-radius: 20rpx;
+	}
+
+	.duration-active {
+		background-color: #FD5A6B;
+	}
+
+	.duration-text {
+		font-size: 27rpx;
+		font-weight: 600;
+		color: #8D817B;
+	}
+
+	.duration-text-active {
+		color: #FFFFFF;
 	}
 
 	.time-row {

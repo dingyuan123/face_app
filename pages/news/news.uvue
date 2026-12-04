@@ -17,7 +17,15 @@
 			@change="changeTab"
 		></segment-tabs>
 
-		<scroll-view class="content-scroll" direction="vertical" :show-scrollbar="false">
+		<scroll-view
+			class="content-scroll"
+			direction="vertical"
+			:show-scrollbar="false"
+			refresher-enabled="true"
+			:refresher-triggered="refreshing"
+			@refresherrefresh="onPullRefresh"
+			@scrolltolower="loadMore"
+		>
 			<view class="content">
 				<view v-if="selectedTab == '推荐' && articles.length > 0" class="featured-card" @click="openArticle(articles[0].id)">
 					<image class="featured-image" :src="articles[0].coverImage" mode="aspectFill"></image>
@@ -49,6 +57,13 @@
 					<image class="article-image" :src="article.coverImage" mode="aspectFill"></image>
 				</view>
 
+				<view v-if="loadingMore" class="load-more-state">
+					<text class="load-more-text">加载中...</text>
+				</view>
+				<view v-else-if="listArticles.length > 0 && !newsHasMore" class="load-more-state">
+					<text class="load-more-text">没有更多了</text>
+				</view>
+
 				<view class="bottom-space"></view>
 			</view>
 		</scroll-view>
@@ -67,6 +82,10 @@
 	const articles = ref<NewsArticle[]>([])
 	const listArticles = ref<NewsArticle[]>([])
 	const categories = ref<NewsCategoryItem[]>([])
+	const refreshing = ref(false)
+	const loadingMore = ref(false)
+	const newsPage = ref(1)
+	const newsHasMore = ref(false)
 
 	function categoryCodeForTab(tab: string): string {
 		if (tab == '推荐') {
@@ -98,8 +117,18 @@
 		})
 	}
 
+	// 下拉刷新：回到第一页重新拉取
+	function onPullRefresh() {
+		refreshing.value = true
+		refreshArticles()
+	}
+
 	function refreshArticles() {
+		newsPage.value = 1
+		loadingMore.value = false
 		getNewsFeedData(categoryCodeForTab(selectedTab.value), 1, 50).then((result: NewsArticleListResult) => {
+			refreshing.value = false
+			newsHasMore.value = result.ok && result.items.length >= 50
 			if (!result.ok) {
 				articles.value = []
 				listArticles.value = []
@@ -128,6 +157,48 @@
 	onShow(() => {
 		loadPageData()
 	})
+
+	// 上拉加载更多：按页码翻页，满页视为还有更多
+	function loadMore() {
+		if (loadingMore.value || refreshing.value || !newsHasMore.value) {
+			return
+		}
+		loadingMore.value = true
+		const page = newsPage.value + 1
+		getNewsFeedData(categoryCodeForTab(selectedTab.value), page, 50).then((result: NewsArticleListResult) => {
+			loadingMore.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			newsHasMore.value = result.items.length >= 50
+			if (result.items.length > 0) {
+				newsPage.value = page
+			}
+			// 追加去重，防止分页窗口偏移导致重复
+			const next: Array<NewsArticle> = []
+			for (let i = 0; i < listArticles.value.length; i++) {
+				next.push(listArticles.value[i])
+			}
+			for (let i = 0; i < result.items.length; i++) {
+				let exists = false
+				for (let j = 0; j < next.length; j++) {
+					if (next[j].id == result.items[i].id) {
+						exists = true
+						break
+					}
+				}
+				if (!exists) {
+					next.push(result.items[i])
+				}
+			}
+			listArticles.value = next
+		})
+	}
 
 	function changeTab(tab: string) {
 		selectedTab.value = tab
@@ -331,6 +402,16 @@
 		margin-top: 8px;
 		font-size: 10px;
 		color: #A49893;
+	}
+
+	.load-more-state {
+		padding: 22rpx 0;
+		align-items: center;
+	}
+
+	.load-more-text {
+		font-size: 24rpx;
+		color: #B9A9A2;
 	}
 
 	.article-image {

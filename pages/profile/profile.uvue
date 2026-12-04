@@ -20,7 +20,7 @@
 							</view>
 							<text v-if="profileSignatureText().length > 0" class="profile-signature">{{ profileSignatureText() }}</text>
 						</view>
-						<view class="edit-button" @click="showEditTip">
+						<view class="edit-button" @click="openEditProfile">
 							<text class="edit-text">编辑资料</text>
 						</view>
 					</view>
@@ -123,7 +123,7 @@
 	import type { ProfileSummary, ProfileSummaryResult, UserProfile } from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
 	import { logoutFromApi } from '../../services/service-container.uts'
-	import { openLogin, openProviderApply, SHARE_POSTER_ROUTE, REFERRAL_REWARDS_ROUTE, PROFILE_ROUTE, ORDER_LIST_ROUTE, FAVORITES_ROUTE, FOLLOWING_ROUTE, SETTINGS_ROUTE, MY_MOMENTS_ROUTE, WALLET_ROUTE, COUPONS_ROUTE, MEMBERSHIP_ROUTE, ID_VERIFY_ROUTE, PROFILE_EDIT_ROUTE, MY_REVIEWS_ROUTE, ABOUT_ROUTE, HELP_ROUTE, PROVIDER_DASHBOARD_ROUTE } from '../../router/route-guard.uts'
+	import { openLogin, openProviderApply, SHARE_POSTER_ROUTE, REFERRAL_REWARDS_ROUTE, PROFILE_ROUTE, ORDER_LIST_ROUTE, FAVORITES_ROUTE, FOLLOWING_ROUTE, SETTINGS_ROUTE, MY_MOMENTS_ROUTE, WALLET_ROUTE, COUPONS_ROUTE, MEMBERSHIP_ROUTE, ID_VERIFY_ROUTE, PROFILE_EDIT_ROUTE, MY_REVIEWS_ROUTE, ABOUT_ROUTE, HELP_ROUTE, PROVIDER_DASHBOARD_ROUTE, PROVIDER_PROFILE_ROUTE } from '../../router/route-guard.uts'
 
 	const profile = ref<ProfileSummary | null>(null)
 	const userProfile = ref<UserProfile | null>(null)
@@ -312,7 +312,15 @@
 		})
 	}
 
-	function showEditTip() {
+	// 编辑资料按身份分流：服务者（申请审核通过）进服务者资料编辑，普通用户进用户资料编辑。
+	// 判定与页面“服务者身份”标签一致：身份选择不等于服务者权限，只认审核通过
+	function openEditProfile() {
+		if (sessionState.applicationStatus == 'approved') {
+			uni.navigateTo({
+				url: PROVIDER_PROFILE_ROUTE
+			})
+			return
+		}
 		uni.navigateTo({
 			url: PROFILE_EDIT_ROUTE
 		})

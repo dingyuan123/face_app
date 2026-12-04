@@ -20,7 +20,6 @@ import { getAccessToken } from '../state/session-state.uts'
 export const DELETION_CHECK_PATH = '/account/deletion/check/'
 export const DELETION_SMS_PATH = '/account/deletion/sms-code/'
 export const DELETION_CONFIRM_PATH = '/account/deletion/'
-export const FORCE_DELETION_PATH = '/account/deletion/force/'
 
 // 注销条件检查
 export function checkDeletionEligibility(): Promise<DeletionCheckResult> {
@@ -78,18 +77,5 @@ export function confirmAccountDeletion(code: string): Promise<DeletionConfirmRes
       return { ok: false, code: 'DELETION_FAILED', message: businessMessage(result), phoneMasked: '' }
     }
     return { ok: true, code: 'DELETION_COMPLETED', message: '账号已注销', phoneMasked: stringValue(payload(result.body), 'phone_masked') }
-  })
-}
-
-// 强制注销（跳过注销条件检查；服务端先清空余额并留痕后清理账号，不可恢复）
-// 仅在用户二次确认“注销后果”后调用
-export function forceConfirmAccountDeletion(): Promise<DeletionConfirmResult> {
-  return requestPost(FORCE_DELETION_PATH, {
-    confirm: true
-  }, 'faceto-force-deletion-' + Date.now().toString(), getAccessToken(), false).then((result: HttpResult) => {
-    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
-      return { ok: false, code: 'FORCE_DELETION_FAILED', message: businessMessage(result), phoneMasked: '' }
-    }
-    return { ok: true, code: 'FORCE_DELETION_COMPLETED', message: '账号已注销', phoneMasked: stringValue(payload(result.body), 'phone_masked') }
   })
 }

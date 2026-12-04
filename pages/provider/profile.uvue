@@ -13,11 +13,11 @@
 			<view class="provider-card">
 				<image class="provider-avatar" :src="avatarPath.length > 0 ? avatarPath : '/static/brand/app-logo.png'" mode="aspectFill"></image>
 				<view class="provider-main">
-					<text class="provider-name">阿哲</text>
+					<text class="provider-name">{{nickname}}</text>
 					<view class="verified-pill">
 						<view class="verified-text-row" style="flex-direction: row; align-items: center;"><image class="ui-icon" src="/static/ui/icon-check.png" mode="aspectFit" style="width: 32rpx; height: 32rpx;"></image><text class="verified-text">已认证</text></view>
 					</view>
-					<text class="provider-meta">台球助教 · 泸州江阳区</text>
+					<text class="provider-meta">{{ providerMetaText() }}</text>
 				</view>
 				<view class="status-pill">
 					<text class="status-text">生效中</text>
@@ -72,6 +72,35 @@
 					placeholder-class="field-placeholder"
 					@input="onIntroductionInput"
 				></textarea>
+				<text class="field-label">性别</text>
+				<view class="select-field" @click="chooseGender">
+					<text class="select-text">{{ genderLabel }}</text>
+					<text class="select-arrow">⌄</text>
+				</view>
+				<text class="field-label">年龄</text>
+				<view class="select-field" @click="chooseAge">
+					<text class="select-text">{{ age > 0 ? age + ' 岁' : '请选择年龄（18-40）' }}</text>
+					<text class="select-arrow">⌄</text>
+				</view>
+				<text class="field-label">身高</text>
+				<input
+					class="field-input"
+					type="number"
+					:value="heightText"
+					maxlength="3"
+					placeholder="请输入身高（100-250 厘米）"
+					placeholder-class="field-placeholder"
+					@input="onHeightInput"
+				/>
+				<text class="field-label">职业</text>
+				<input
+					class="field-input"
+					:value="occupation"
+					maxlength="50"
+					placeholder="请输入职业（50 字以内）"
+					placeholder-class="field-placeholder"
+					@input="onOccupationInput"
+				/>
 			</view>
 
 			<view class="section-card">
@@ -130,6 +159,7 @@
 
 <script setup lang="uts">
 	import {
+		getProviderDetail,
 		getProviderProfileData,
 		getProviderTagOptions,
 		getServiceCategoryOptions,
@@ -138,7 +168,8 @@
 	import type {
 		ProviderOptionItem,
 		ProviderProfileData,
-		ProviderProfileUpdateDraft
+		ProviderProfileUpdateDraft,
+		ProviderPublicDetailResult
 	} from '../../types/models.uts'
 	import { sessionState } from '../../state/session-state.uts'
 	import { openLogin } from '../../router/route-guard.uts'
@@ -150,8 +181,15 @@
 	const photoMediaIds = ref<string[]>([])
 	const photoPaths = ref<string[]>([])
 	const nickname = ref('')
+	const categoryLabel = ref('')
+	const cityLabel = ref('')
 	const signature = ref('')
 	const introduction = ref('')
+	const genderCode = ref('')
+	const genderLabel = ref('未填写')
+	const age = ref(0)
+	const heightText = ref('')
+	const occupation = ref('')
 	const selectedCategoryCodes = ref<string[]>([])
 	const selectedTagCodes = ref<string[]>([])
 	const categoryOptions = ref<ProviderOptionItem[]>([])
@@ -240,6 +278,11 @@
 			nickname.value = profile.nickname
 			signature.value = profile.signature
 			introduction.value = profile.introduction
+			genderCode.value = profile.gender
+			genderLabel.value = mapGenderLabel(profile.gender)
+			age.value = profile.age
+			heightText.value = profile.heightCm > 0 ? profile.heightCm.toString() : ''
+			occupation.value = profile.occupation
 			// 系统选图返回触发的重新加载不能覆盖用户本地新选的图片
 			if (!avatarChanged.value && !isLocalPick(avatarPath.value)) {
 				avatarPath.value = profile.avatarUrl
@@ -253,6 +296,42 @@
 			}
 			selectedCategoryCodes.value = profile.categoryCodes
 			selectedTagCodes.value = profile.tagCodes
+			categoryLabel.value = profile.categoryLabel
+		})
+	}
+
+	// 头部展示“已生效资料”摘要：类目来自资料接口，城市来自公开服务者资料（生效展示数据）
+	function providerMetaText(): string {
+		const parts: string[] = []
+		if (categoryLabel.value.length > 0) {
+			parts.push(categoryLabel.value)
+		}
+		if (cityLabel.value.length > 0) {
+			parts.push(cityLabel.value)
+		}
+		if (parts.length == 0) {
+			return '完善资料后展示类目与城市'
+		}
+		let text = parts[0]
+		for (let i = 1; i < parts.length; i++) {
+			text = text + ' · ' + parts[i]
+		}
+		return text
+	}
+
+	function loadEffectiveSummary() {
+		if (sessionState.userId.length == 0) {
+			return
+		}
+		getProviderDetail(sessionState.userId).then((result: ProviderPublicDetailResult) => {
+			if (!result.ok || result.provider == null) {
+				return
+			}
+			// 已生效资料兜底：资料接口未返回类目中文时用公开资料补齐
+			if (categoryLabel.value.length == 0 && result.provider.categoryLabel.length > 0) {
+				categoryLabel.value = result.provider.categoryLabel
+			}
+			cityLabel.value = result.provider.city
 		})
 	}
 
@@ -281,6 +360,7 @@
 		if (!profileLoadedOnce) {
 			profileLoadedOnce = true
 			loadProfile()
+			loadEffectiveSummary()
 		}
 		loadOptions()
 	})
@@ -295,6 +375,80 @@
 
 	function onIntroductionInput(event: InputEvent) {
 		introduction.value = event.detail.value
+	}
+
+	function onHeightInput(event: InputEvent) {
+		heightText.value = event.detail.value
+	}
+
+	function onOccupationInput(event: InputEvent) {
+		occupation.value = event.detail.value
+	}
+
+	function mapGenderLabel(code: string): string {
+		if (code == 'MALE') {
+			return '男'
+		}
+		if (code == 'FEMALE') {
+			return '女'
+		}
+		return '未填写'
+	}
+
+	function chooseGender() {
+		const options = ['男', '女']
+		uni.showActionSheet({
+			itemList: options,
+			success: (result) => {
+				genderLabel.value = options[result.tapIndex]
+				genderCode.value = options[result.tapIndex] == '男' ? 'MALE' : 'FEMALE'
+			}
+		})
+	}
+
+	function chooseAge() {
+		const options: string[] = []
+		for (let i = 18; i <= 40; i++) {
+			options.push(i.toString() + ' 岁')
+		}
+		uni.showActionSheet({
+			itemList: options,
+			success: (result) => {
+				age.value = 18 + result.tapIndex
+			}
+		})
+	}
+
+	// 共享公开资料校验（与用户资料一致）：新建必填，历史资料留空不强制补填
+	function sharedProfileError(): string {
+		const heightValue = Number(heightText.value.trim())
+		const occupationText = occupation.value.trim()
+		const isNewProfile = profileVersion.value == 0
+		if (isNewProfile && genderCode.value.length == 0) {
+			return '请选择性别'
+		}
+		if (genderCode.value.length > 0 && genderCode.value != 'MALE' && genderCode.value != 'FEMALE') {
+			return '性别取值无效'
+		}
+		if (isNewProfile && age.value < 18) {
+			return '请选择年龄'
+		}
+		if (age.value > 0 && (age.value < 18 || age.value > 40)) {
+			return '年龄需在 18-40 岁之间'
+		}
+		if (isNewProfile && heightText.value.trim().length == 0) {
+			return '请填写身高'
+		}
+		if (heightText.value.trim().length > 0 && !(heightValue >= 100 && heightValue <= 250)) {
+			return '身高需在 100-250 厘米之间'
+		}
+		if (isNewProfile && occupationText.length == 0) {
+			return '请填写职业'
+		}
+		if (occupationText.length > 50) {
+			return '职业最多 50 个字'
+		}
+		return ''
 	}
 
 	function chooseAvatar() {
@@ -362,12 +516,26 @@
 		if (saving.value) {
 			return
 		}
+		const sharedError = sharedProfileError()
+		if (sharedError.length > 0) {
+			uni.showToast({
+				title: sharedError,
+				position: 'bottom',
+				icon: 'error'
+			})
+			return
+		}
 		saving.value = true
+		const heightValue = Number(heightText.value.trim())
 		const draft: ProviderProfileUpdateDraft = {
 			expectedVersion: profileVersion.value,
 			nickname: nickname.value,
 			signature: signature.value,
 			introduction: introduction.value,
+			gender: genderCode.value,
+			age: age.value,
+			heightCm: heightText.value.trim().length > 0 ? heightValue : 0,
+			occupation: occupation.value.trim(),
 			avatarPath: avatarChanged.value ? avatarPath.value : '',
 			avatarMediaId: avatarMediaId.value,
 			photoPaths: photoPaths.value,
@@ -615,6 +783,28 @@
 
 	.field-input {
 		height: 92rpx;
+	}
+
+	.select-field {
+		height: 92rpx;
+		margin-top: 14rpx;
+		padding: 0 22rpx;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		background-color: #FFF1E8;
+		border: 1rpx solid #F5DED5;
+		border-radius: 18rpx;
+	}
+
+	.select-text {
+		font-size: 27rpx;
+		color: #253047;
+	}
+
+	.select-arrow {
+		font-size: 30rpx;
+		color: #8D817B;
 	}
 
 	.intro-input {

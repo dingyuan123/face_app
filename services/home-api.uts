@@ -36,10 +36,46 @@ function mediaUrl(media: any): string {
   if (value.length == 0) {
     return ''
   }
-  if (value.startsWith('http://') || value.startsWith('https://')) {
+  if (value.startsWith('https://')) {
+    return value
+  }
+  if (value.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && value.startsWith('http://' + secureHost)) {
+      return 'https://' + value.substring(7)
+    }
     return value
   }
   return API_CONFIG.origin + value
+}
+
+function absoluteMediaUrl(value: string): string {
+  if (value.length == 0) {
+    return ''
+  }
+  if (value.startsWith('https://')) {
+    return value
+  }
+  if (value.startsWith('http://')) {
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && value.startsWith('http://' + secureHost)) {
+      return 'https://' + value.substring(7)
+    }
+    return value
+  }
+  return API_CONFIG.origin + value
+}
+
+function durationLabel(seconds: number): string {
+  const total = Math.floor(seconds)
+  if (total <= 0) {
+    return ''
+  }
+  const minutes = Math.floor(total / 60)
+  const rest = total % 60
+  return minutes.toString() + ':' + (rest < 10 ? '0' + rest.toString() : rest.toString())
 }
 
 function categoryName(codes: string[], categoryOptions: ProviderOptionItem[]): string {
@@ -65,14 +101,39 @@ function mapHomeItem(item: any, categoryOptions: ProviderOptionItem[]): HomeFeed
       categoryCodes.push(rawCodes[i].toString())
     }
   }
-  const coverImages: string[] = []
+  // 最近媒体为图片/视频混排：类型感知解析，最多取 5 条，不足 3 条占位补齐
+  const coverUrls: string[] = []
+  const coverKinds: string[] = []
+  const coverPosters: string[] = []
+  const coverDurations: string[] = []
   if (photos != null) {
-    for (let i = 0; i < photos.length; i++) {
-      const url = mediaUrl(photos[i])
-      if (url.length > 0) {
-        coverImages.push(url)
+    for (let i = 0; i < photos.length && coverUrls.length < 5; i++) {
+      const entry = photos[i]
+      const mediaType = stringValue(entry, 'media_type')
+      const contentType = stringValue(entry, 'content_type')
+      const purpose = stringValue(entry, 'purpose')
+      const isVideo = mediaType == 'VIDEO' || contentType.startsWith('video/') || purpose == 'MOMENT_VIDEO'
+      const url = mediaUrl(entry)
+      if (isVideo) {
+        coverUrls.push(url)
+        coverKinds.push('video')
+        // 视频封面：后端提供 poster_url 时显示真实封面，否则组件用深色瓦片+播放标识
+        const poster = stringValue(entry, 'poster_url')
+        coverPosters.push(poster.length > 0 ? absoluteMediaUrl(poster) : '')
+        coverDurations.push(durationLabel(numberValue(entry, 'duration_seconds')))
+      } else if (url.length > 0) {
+        coverUrls.push(url)
+        coverKinds.push('image')
+        coverPosters.push('')
+        coverDurations.push('')
       }
     }
+  }
+  while (coverUrls.length < 3) {
+    coverUrls.push('')
+    coverKinds.push('placeholder')
+    coverPosters.push('')
+    coverDurations.push('')
   }
   let serviceName = ''
   let servicePrice = ''
@@ -110,7 +171,10 @@ function mapHomeItem(item: any, categoryOptions: ProviderOptionItem[]): HomeFeed
     // 开发环境后端返回 MOCK_PASSED，与真实认证通过一样展示认证标签。
     verified: realNameStatus == 'PASSED' || realNameStatus == 'APPROVED' || realNameStatus == 'MOCK_PASSED',
     coverLabel: serviceName.length > 0 ? serviceName : stringValue(provider, 'nickname'),
-    coverImages: coverImages
+    coverUrls: coverUrls,
+    coverKinds: coverKinds,
+    coverPosters: coverPosters,
+    coverDurations: coverDurations
   }
 }
 
@@ -205,6 +269,28 @@ function cacheStringArray(source: any, key: string): string[] {
 }
 
 function homeItemFromCache(data: any): HomeFeedItem {
+  // 新缓存：四元组字段；旧缓存（coverImages）按纯图片容错解析
+  let coverUrls = cacheStringArray(data, 'coverUrls')
+  let coverKinds = cacheStringArray(data, 'coverKinds')
+  let coverPosters = cacheStringArray(data, 'coverPosters')
+  let coverDurations = cacheStringArray(data, 'coverDurations')
+  if (coverUrls.length == 0) {
+    const legacy = cacheStringArray(data, 'coverImages')
+    for (let i = 0; i < legacy.length && coverUrls.length < 5; i++) {
+      if (legacy[i].length > 0) {
+        coverUrls.push(legacy[i])
+        coverKinds.push('image')
+        coverPosters.push('')
+        coverDurations.push('')
+      }
+    }
+  }
+  while (coverUrls.length < 3) {
+    coverUrls.push('')
+    coverKinds.push('placeholder')
+    coverPosters.push('')
+    coverDurations.push('')
+  }
   return {
     id: stringValue(data, 'id'),
     providerId: stringValue(data, 'providerId'),
@@ -221,7 +307,10 @@ function homeItemFromCache(data: any): HomeFeedItem {
     verified: data['verified'] == true,
     favorited: data['favorited'] == true,
     coverLabel: stringValue(data, 'coverLabel'),
-    coverImages: cacheStringArray(data, 'coverImages')
+    coverUrls: coverUrls,
+    coverKinds: coverKinds,
+    coverPosters: coverPosters,
+    coverDurations: coverDurations
   }
 }
 

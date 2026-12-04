@@ -26,7 +26,16 @@ function absoluteUrl(url: string): string {
   if (url.length == 0) {
     return ''
   }
-  if (url.startsWith('http://') || url.startsWith('https://')) {
+  if (url.startsWith('https://')) {
+    return url
+  }
+  if (url.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && url.startsWith('http://' + secureHost)) {
+      return 'https://' + url.substring(7)
+    }
     return url
   }
   return API_CONFIG.origin + url
@@ -307,7 +316,10 @@ export function getProviderPublicDetail(providerId: string): Promise<ProviderPub
         themeTitle: signature.length > 0 ? signature : (tags.length > 0 ? tags[0] : categoryText),
         subtitle: cityLabel(stringValue(summary, 'city_code')) + ' · ' + categoryText,
         bio: introduction.length > 0 ? introduction : signature,
+        gender: stringValue(summary, 'gender'),
         age: numberValue(summary, 'age'),
+        heightCm: numberValue(summary, 'height_cm'),
+        occupation: stringValue(summary, 'occupation'),
         city: cityLabel(stringValue(summary, 'city_code')),
         distance: '',
         verified: false,

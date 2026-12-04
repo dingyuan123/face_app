@@ -76,8 +76,8 @@
 				<view class="dialog-icon">
 					<image class="dialog-icon-image" src="/static/ui/icon-warning.png" mode="aspectFit"></image>
 				</view>
-				<text class="dialog-title">确认强制注销账号?</text>
-				<text class="dialog-desc">强制注销将跳过注销条件检查并立即执行，账号注销后无法恢复。</text>
+				<text class="dialog-title">强制注销需联系客服</text>
+				<text class="dialog-desc">强制注销涉及资金清空、进行中订单处理等不可逆操作，需由客服人工核实处理，App 内暂不支持自助强制注销。</text>
 				<view class="dialog-warn">
 					<text class="dialog-warn-title">注销后果</text>
 					<text class="dialog-warn-desc">账户余额将被清空且不再可提现；进行中订单按平台规则处理；资料、动态、收藏与关注将被删除或匿名化；手机号、微信、Apple 登录绑定将解绑。</text>
@@ -85,8 +85,8 @@
 				<view class="dialog-secondary" @click="showForceConfirm = false">
 					<text class="dialog-secondary-text">暂不注销</text>
 				</view>
-				<view class="dialog-primary" @click="submitForceDeletion">
-					<text class="dialog-primary-text">{{ forceSubmitting ? '注销中...' : '确认强制注销' }}</text>
+				<view class="dialog-primary" @click="contactSupport">
+					<text class="dialog-primary-text">联系客服处理</text>
 				</view>
 			</view>
 		</view>
@@ -94,14 +94,12 @@
 </template>
 
 <script setup lang="uts">
-	import { checkDeletionEligibilityData, forceConfirmAccountDeletionData } from '../../services/service-container.uts'
-	import type { DeletionCheckItem, DeletionCheckResult, DeletionConfirmResult } from '../../types/models.uts'
-	import { logout as clearLocalSession } from '../../state/session-state.uts'
+	import { checkDeletionEligibilityData } from '../../services/service-container.uts'
+	import type { DeletionCheckItem, DeletionCheckResult } from '../../types/models.uts'
 
 	const loading = ref(true)
 	const loadError = ref('')
 	const showForceConfirm = ref(false)
-	const forceSubmitting = ref(false)
 	const canDelete = ref(false)
 	const checkItems = ref<DeletionCheckItem[]>([])
 
@@ -162,26 +160,11 @@
 		showForceConfirm.value = true
 	}
 
-	function submitForceDeletion() {
-		if (forceSubmitting.value) {
-			return
-		}
-		forceSubmitting.value = true
-		forceConfirmAccountDeletionData().then((result: DeletionConfirmResult) => {
-			forceSubmitting.value = false
-			if (!result.ok) {
-				showForceConfirm.value = false
-				uni.showToast({
-					title: result.message,
-					position: 'bottom',
-					icon: 'error'
-				})
-				return
-			}
-			clearLocalSession()
-			uni.navigateTo({
-				url: '/pages/account/deletion-done?phone=' + encodeURIComponent(result.phoneMasked)
-			})
+	// 强制注销由客服人工处理：App 内不调用任何强制注销接口
+	function contactSupport() {
+		showForceConfirm.value = false
+		uni.navigateTo({
+			url: '/pages/help/help'
 		})
 	}
 

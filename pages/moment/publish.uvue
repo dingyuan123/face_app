@@ -39,8 +39,8 @@
 
 						<view class="cover-row">
 							<view class="cover-copy">
-								<text class="cover-title">视频封面（必填）</text>
-								<text class="cover-desc">视频动态需单独上传一张图片封面</text>
+								<text class="cover-title">视频封面（选填）</text>
+								<text class="cover-desc">不选封面将自动截取视频画面作为封面</text>
 							</view>
 							<view v-if="coverPath.length > 0" class="cover-preview">
 								<image class="cover-image" :src="coverPath" mode="aspectFill"></image>
@@ -91,6 +91,17 @@
 				</view>
 
 				<view class="setting-card">
+					<view class="setting-row" @click="openCategoryPicker">
+						<view class="setting-main">
+							<view class="label-row">
+								<text class="setting-label">内容分类</text>
+								<text class="required-star">必选</text>
+							</view>
+							<text class="setting-value" :class="categoryCode.length > 0 ? '' : 'setting-value-empty'">{{ categoryDisplay }}</text>
+						</view>
+						<image class="ui-icon" src="/static/ui/icon-chevron-right.png" mode="aspectFit" style="width: 24rpx; height: 24rpx;"></image>
+					</view>
+					<view class="setting-divider"></view>
 					<view class="setting-row" @click="openServicePicker">
 						<view class="setting-main">
 							<text class="setting-label">挂载服务</text>
@@ -173,21 +184,58 @@
 				</view>
 			</view>
 		</view>
+
+		<view v-if="categoryPickerVisible" class="picker-mask">
+			<view class="picker-backdrop" @click="categoryPickerVisible = false"></view>
+			<view class="picker-panel">
+				<view class="picker-head">
+					<text class="picker-title">选择内容分类</text>
+					<text class="picker-subtitle">动态需要绑定一个内容分类，便于分类展示与推荐</text>
+				</view>
+				<scroll-view class="picker-scroll" direction="vertical" :show-scrollbar="false">
+					<view
+						v-for="category in categories"
+						:key="category.code"
+						class="picker-item"
+						:class="categoryCode == category.code ? 'picker-item-active' : ''"
+						@click="selectCategory(category.code, category.name)"
+					>
+						<view class="picker-item-main">
+							<text class="picker-item-title">{{ category.name }}</text>
+						</view>
+						<view class="picker-radio" :class="categoryCode == category.code ? 'picker-radio-active' : ''"></view>
+					</view>
+					<view v-if="categories.length == 0" class="picker-empty">
+						<text class="picker-empty-text">{{ categoriesLoading ? '分类加载中…' : '暂无可用分类，请稍后再试' }}</text>
+					</view>
+				</scroll-view>
+				<view class="picker-done" @click="categoryPickerVisible = false">
+					<text class="picker-done-text">完成</text>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
 	import {
+		getMomentCategories,
 		getMomentMountableServices,
 		getProviderMomentData,
-		saveProviderMomentData
+		saveProviderMomentData,
+		uploadProviderMomentDraftMediaData
 	} from '../../services/service-container.uts'
-	import type { MomentMountableServiceItem, ProviderMomentDraftInput } from '../../types/models.uts'
+	import type { MomentCategoryItem, MomentCategoryListResult, MomentMountableServiceItem, ProviderMomentDraftInput } from '../../types/models.uts'
 
 	const editId = ref('')
 	const expectedVersion = ref(0)
 	const pageTitle = ref('发布动态')
 	const momentType = ref('IMAGE_TEXT')
+	const categoryCode = ref('')
+	const categoryName = ref('')
+	const categories = ref<MomentCategoryItem[]>([])
+	const categoriesLoading = ref(false)
+	const categoryPickerVisible = ref(false)
 	const images = ref<string[]>([])
 	const imageMediaIds = ref<string[]>([])
 	const videoPath = ref('')
@@ -212,7 +260,7 @@
 			return false
 		}
 		if (momentType.value == 'VIDEO') {
-			return videoPath.value.length > 0 && (coverPath.value.length > 0 || coverMediaId.value.length > 0)
+			return videoPath.value.length > 0
 		}
 		return images.value.length > 0
 	})
@@ -227,6 +275,49 @@
 
 	function toggleRecommend() {
 		allowRecommend.value = !allowRecommend.value
+	}
+
+	const categoryDisplay = computed(() : string => {
+		return categoryName.value.length > 0 ? categoryName.value : '请选择动态内容分类'
+	})
+
+	function openCategoryPicker() {
+		categoryPickerVisible.value = true
+		if (categories.value.length > 0 || categoriesLoading.value) {
+			return
+		}
+		categoriesLoading.value = true
+		getMomentCategories().then((result: MomentCategoryListResult) => {
+			categoriesLoading.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			const items: MomentCategoryItem[] = []
+			for (let i = 0; i < result.items.length; i++) {
+				items.push(result.items[i])
+			}
+			categories.value = items
+			// 编辑动态：按已绑定分类代码回显中文名
+			if (categoryCode.value.length > 0 && categoryName.value.length == 0) {
+				for (let i = 0; i < items.length; i++) {
+					if (items[i].code == categoryCode.value) {
+						categoryName.value = items[i].name
+						break
+					}
+				}
+			}
+		})
+	}
+
+	function selectCategory(code: string, name: string) {
+		categoryCode.value = code
+		categoryName.value = name
+		categoryPickerVisible.value = false
 	}
 
 	function switchType(type: string) {
@@ -349,6 +440,8 @@
 			expectedVersion.value = moment.version
 			pageTitle.value = '编辑动态'
 			content.value = moment.content
+			categoryCode.value = moment.categoryCode
+			categoryName.value = moment.categoryText
 			if (moment.type == 'VIDEO') {
 				momentType.value = 'VIDEO'
 				videoPath.value = moment.videoUrl.length > 0 ? moment.videoUrl : (moment.mediaUrls.length > 0 ? moment.mediaUrls[0] : '')
@@ -379,6 +472,14 @@
 			})
 			return
 		}
+		if (categoryCode.value.length == 0) {
+			uni.showToast({
+				title: '请选择动态内容分类',
+				position: 'bottom',
+				icon: 'none'
+			})
+			return
+		}
 		if (momentType.value == 'VIDEO') {
 			if (videoPath.value.length == 0) {
 				uni.showToast({
@@ -388,14 +489,7 @@
 				})
 				return
 			}
-			if (coverPath.value.length == 0 && coverMediaId.value.length == 0) {
-				uni.showToast({
-					title: '视频动态需要上传图片封面',
-					position: 'bottom',
-					icon: 'none'
-				})
-				return
-			}
+			// 封面选填：未提供时后端自动截取视频画面
 		} else if (images.value.length == 0) {
 			uni.showToast({
 				title: '请至少添加一张图片',
@@ -405,10 +499,64 @@
 			return
 		}
 		saving.value = true
-		const draft: ProviderMomentDraftInput = {
+		uni.showLoading({
+			title: '正在上传素材…'
+		})
+		// 第一步：预上传素材（已上传且未更换的直接复用 media_id，不重复上传）
+		uploadProviderMomentDraftMediaData(buildDraft()).then((uploaded) => {
+			if (!uploaded.ok) {
+				uni.hideLoading()
+				saving.value = false
+				uni.showToast({
+					title: uploaded.message,
+					position: 'bottom',
+					icon: 'error'
+				})
+				return
+			}
+			// 上传成功即写回本地状态：之后保存/发布失败重试也不会再重复上传
+			if (momentType.value == 'VIDEO') {
+				if (uploaded.mediaIds.length > 0) {
+					videoMediaId.value = uploaded.mediaIds[0]
+				}
+				if (uploaded.coverMediaId.length > 0) {
+					coverMediaId.value = uploaded.coverMediaId
+				}
+			} else {
+				const ids: string[] = []
+				for (let i = 0; i < uploaded.mediaIds.length; i++) {
+					ids.push(uploaded.mediaIds[i])
+				}
+				imageMediaIds.value = ids
+			}
+			// 第二步：保存草稿 / 发布（此时素材已就绪，仅提交业务数据）
+			uni.showLoading({
+				title: publishAfter ? '正在发布动态…' : '正在保存草稿…'
+			})
+			saveProviderMomentData(buildDraft(), publishAfter).then((result) => {
+				uni.hideLoading()
+				saving.value = false
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: result.ok ? 'success' : 'error'
+				})
+				if (result.ok) {
+					setTimeout(() => {
+						goBack()
+					}, 600)
+				}
+			})
+		})
+	}
+
+	// 每次提交都从当前页面状态构造草稿：已上传的 media_id 会被带上用于复用
+	function buildDraft(): ProviderMomentDraftInput {
+		return {
 			id: editId.value,
 			expectedVersion: expectedVersion.value,
 			type: momentType.value,
+			categoryCode: categoryCode.value,
 			content: content.value.trim(),
 			mediaPaths: momentType.value == 'VIDEO' ? [videoPath.value] : images.value.slice(),
 			mediaIds: momentType.value == 'VIDEO' ? [videoMediaId.value] : imageMediaIds.value.slice(),
@@ -418,19 +566,6 @@
 			allowRecommend: allowRecommend.value,
 			attachedServiceId: attachedServiceId.value
 		}
-		saveProviderMomentData(draft, publishAfter).then((result) => {
-			saving.value = false
-			uni.showToast({
-				title: result.message,
-				position: 'bottom',
-				icon: result.ok ? 'success' : 'error'
-			})
-			if (result.ok) {
-				setTimeout(() => {
-					goBack()
-				}, 600)
-			}
-		})
 	}
 
 	onLoad((options) => {
@@ -734,6 +869,25 @@
 		text-align: right;
 		font-size: 21rpx;
 		color: #A1958F;
+	}
+
+	.label-row {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.required-star {
+		margin-left: 10rpx;
+		padding: 2rpx 10rpx;
+		background-color: #FFF0EE;
+		border-radius: 12rpx;
+		font-size: 20rpx;
+		font-weight: 600;
+		color: #FD5A6B;
+	}
+
+	.setting-value-empty {
+		color: #B9A9A2;
 	}
 
 	.setting-row {

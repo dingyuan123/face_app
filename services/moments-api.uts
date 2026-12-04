@@ -23,7 +23,16 @@ function absoluteUrl(url: string): string {
   if (url.length == 0) {
     return ''
   }
-  if (url.startsWith('http://') || url.startsWith('https://')) {
+  if (url.startsWith('https://')) {
+    return url
+  }
+  if (url.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && url.startsWith('http://' + secureHost)) {
+      return 'https://' + url.substring(7)
+    }
     return url
   }
   return API_CONFIG.origin + url
@@ -133,9 +142,15 @@ function mapMoment(data: any): PublicMomentDetail {
       if (url.length > 0) {
         mediaUrls.push(url)
       }
+      // 视频识别三重判定：media_type（服务端规范化类型）优先，兼容 content_type/用途
+      const mediaType = stringValue(media[i], 'media_type')
       const contentType = stringValue(media[i], 'content_type')
-      if (videoUrl.length == 0 && contentType.startsWith('video/')) {
+      const purpose = stringValue(media[i], 'purpose')
+      const isVideo = mediaType == 'VIDEO' || contentType.startsWith('video/') || purpose == 'MOMENT_VIDEO'
+      if (videoUrl.length == 0 && isVideo && url.length > 0) {
         videoUrl = url
+        // 后端新增的编码/快启动元数据：诊断 iOS 播放兼容性（H.264+AAC+faststart 为理想组合）
+        console.log('moment video meta', stringValue(media[i], 'video_codec'), stringValue(media[i], 'audio_codec'), media[i]['is_faststart'] == true ? 'faststart' : 'no-faststart')
       }
     }
   }

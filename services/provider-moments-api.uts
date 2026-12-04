@@ -6,8 +6,8 @@ import {
   ProviderMomentDraftInput,
   ProviderMomentListResult,
   ProviderMomentManageItem,
-  ProviderMomentResult
-} from '../types/models.uts'
+  ProviderMomentResult,
+  MomentDraftUploadResult} from '../types/models.uts'
 import {
   businessCode,
   businessMessage,
@@ -57,7 +57,16 @@ function absoluteUrl(url: string): string {
   if (url.length == 0) {
     return ''
   }
-  if (url.startsWith('http://') || url.startsWith('https://')) {
+  if (url.startsWith('https://')) {
+    return url
+  }
+  if (url.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && url.startsWith('http://' + secureHost)) {
+      return 'https://' + url.substring(7)
+    }
     return url
   }
   return API_CONFIG.origin + url
@@ -128,10 +137,14 @@ function mapMoment(data: any): ProviderMomentManageItem {
   let videoUrl = ''
   if (media != null) {
     for (let i = 0; i < media.length; i++) {
+      const mediaType = stringValue(media[i], 'media_type')
       const contentType = stringValue(media[i], 'content_type')
+      const purpose = stringValue(media[i], 'purpose')
       const url = mediaUrl(media[i])
-      if (videoUrl.length == 0 && contentType.startsWith('video/') && url.length > 0) {
+      const isVideo = mediaType == 'VIDEO' || contentType.startsWith('video/') || purpose == 'MOMENT_VIDEO'
+      if (videoUrl.length == 0 && isVideo && url.length > 0) {
         videoUrl = url
+        console.log('provider moment video meta', stringValue(media[i], 'video_codec'), stringValue(media[i], 'audio_codec'), media[i]['is_faststart'] == true ? 'faststart' : 'no-faststart')
       }
     }
   }
@@ -146,6 +159,8 @@ function mapMoment(data: any): ProviderMomentManageItem {
     content: content,
     type: stringValue(data, 'type'),
     typeText: stringValue(data, 'type_text'),
+    categoryCode: stringValue(data, 'category_code'),
+    categoryText: stringValue(data['category'], 'name'),
     videoUrl: videoUrl,
     coverMediaId: mediaId(cover),
     coverImage: coverImage,
@@ -173,6 +188,7 @@ export function uploadMomentMedia(filePath: string, purpose: string = 'MOMENT_IM
   return apiUpload('/media/uploads/', filePath, {
     purpose: purpose
   }, 'faceto-moment-media-' + Date.now().toString()).then((result: HttpResult) => {
+	  console.log(result);
     if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
       return {
         ok: false,
@@ -208,20 +224,22 @@ function uploadMomentMediaIds(
   }
   const path = paths[index]
   const previousId = index < mediaIds.length ? mediaIds[index] : ''
-  if (path.startsWith('http://') || path.startsWith('https://')) {
-    if (previousId.length == 0) {
-      return new Promise<MomentMediaIdsResult>((resolve) => {
-        resolve({ ok: false, message: '动态图片信息已失效，请重新添加', mediaIds: [] })
-      })
-    }
-    const next: string[] = []
+  // 已上传成功且未更换的媒体直接复用 media_id，不重复上传
+  if (previousId.length > 0) {
+    const reused: string[] = []
     for (let i = 0; i < collected.length; i++) {
-      next.push(collected[i])
+      reused.push(collected[i])
     }
-    next.push(previousId)
-    return uploadMomentMediaIds(paths, mediaIds, index + 1, next, purpose)
+    reused.push(previousId)
+    return uploadMomentMediaIds(paths, mediaIds, index + 1, reused, purpose)
+  }
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return new Promise<MomentMediaIdsResult>((resolve) => {
+      resolve({ ok: false, message: '动态图片信息已失效，请重新添加', mediaIds: [] })
+    })
   }
   return uploadMomentMedia(path, purpose).then((media: MomentMediaUploadResult) => {
+	  console.log(media);
     if (!media.ok) {
       return { ok: false, message: media.message, mediaIds: [] }
     }
@@ -235,7 +253,22 @@ function uploadMomentMediaIds(
 }
 
 // 创建或修改动态；成功后按 publishAfter 决定是否立即发布。
-// 视频动态必须提供独立图片封面：编辑未更换封面时沿用 coverMediaId，否则上传 coverMediaPath
+// 预上传草稿媒体：只补传缺少/新更换的资源；成功后由页面记住 media_id，后续保存/发布直接复用
+export function uploadProviderMomentDraftMedia(draft: ProviderMomentDraftInput): Promise<MomentDraftUploadResult> {
+  const isVideo = draft.type == 'VIDEO'
+  const purpose = isVideo ? 'MOMENT_VIDEO' : 'MOMENT_IMAGE'
+  return uploadMomentMediaIds(draft.mediaPaths, draft.mediaIds, 0, [], purpose).then((uploaded: MomentMediaIdsResult) => {
+    if (!uploaded.ok) {
+      return { ok: false, message: uploaded.message, mediaIds: [], coverMediaId: '' }
+    }
+    return resolveCoverMediaId(draft, isVideo).then((coverId: string) => {
+      // 封面可选：未提供时留空，由后端自动截取视频画面作为封面
+      return { ok: true, message: '素材已就绪', mediaIds: uploaded.mediaIds, coverMediaId: coverId }
+    })
+  })
+}
+
+// 视频封面可选（后端可自动截取）：编辑未更换封面时沿用 coverMediaId，提供了则上传 coverMediaPath
 function resolveCoverMediaId(draft: ProviderMomentDraftInput, isVideo: boolean): Promise<string> {
   if (!isVideo) {
     return new Promise<string>((resolve) => {
@@ -247,6 +280,12 @@ function resolveCoverMediaId(draft: ProviderMomentDraftInput, isVideo: boolean):
       resolve(draft.coverMediaId)
     })
   }
+  // 未选封面：留空由后端自动截取——绝不能发起空路径上传（会导致上传流程失败/卡死）
+  if (draft.coverMediaPath.length == 0) {
+    return new Promise<string>((resolve) => {
+      resolve('')
+    })
+  }
   return uploadMomentMedia(draft.coverMediaPath, 'MOMENT_IMAGE').then((media: MomentMediaUploadResult) => {
     return media.ok ? media.mediaId : ''
   })
@@ -256,14 +295,7 @@ export function saveProviderMoment(draft: ProviderMomentDraftInput, publishAfter
   const isVideo = draft.type == 'VIDEO'
   const purpose = isVideo ? 'MOMENT_VIDEO' : 'MOMENT_IMAGE'
   return resolveCoverMediaId(draft, isVideo).then((coverId: string) => {
-    if (isVideo && coverId.length == 0) {
-      return {
-        ok: false,
-        code: 'MOMENT_COVER_UPLOAD_FAILED',
-        message: '视频封面上传失败，请重新选择封面',
-        moment: null
-      }
-    }
+    // 封面可选：未提供时留空，由后端自动截取视频画面作为封面
     return uploadMomentMediaIds(draft.mediaPaths, draft.mediaIds, 0, [], purpose).then((uploaded: MomentMediaIdsResult) => {
       if (!uploaded.ok) {
         return {
@@ -275,9 +307,10 @@ export function saveProviderMoment(draft: ProviderMomentDraftInput, publishAfter
       }
       const body: any = {
         type: isVideo ? 'VIDEO' : 'IMAGE_TEXT',
+        category_code: draft.categoryCode,
         content: draft.content,
         media_ids: uploaded.mediaIds,
-        cover_media_id: isVideo ? coverId : (uploaded.mediaIds.length > 0 ? uploaded.mediaIds[0] : null),
+        cover_media_id: isVideo ? (coverId.length > 0 ? coverId : null) : (uploaded.mediaIds.length > 0 ? uploaded.mediaIds[0] : null),
         visibility: draft.visibility.length > 0 ? draft.visibility : 'PUBLIC',
         allow_recommend: draft.allowRecommend,
         attached_service_id: draft.attachedServiceId.length > 0 ? draft.attachedServiceId : null,

@@ -80,6 +80,41 @@
 				@input="onBioInput"
 			></textarea>
 
+			<text class="field-label">性别（必填）</text>
+			<view class="input picker-row" @click="chooseGender">
+				<text class="picker-text">{{ genderLabel }}</text>
+				<text class="picker-arrow">⌄</text>
+			</view>
+
+			<text class="field-label">年龄（必填）</text>
+			<view class="input picker-row" @click="chooseAge">
+				<text class="picker-text">{{ age > 0 ? age + ' 岁' : '请选择年龄（18-40）' }}</text>
+				<text class="picker-arrow">⌄</text>
+			</view>
+
+			<text class="field-label">身高（必填）</text>
+			<input
+				class="input"
+				type="number"
+				:value="heightText"
+				maxlength="3"
+				:disabled="formLocked"
+				placeholder="请输入身高（100-250 厘米）"
+				placeholder-class="placeholder"
+				@input="onHeightInput"
+			/>
+
+			<text class="field-label">职业（必填）</text>
+			<input
+				class="input"
+				:value="occupation"
+				maxlength="50"
+				:disabled="formLocked"
+				placeholder="请输入职业（50 字以内）"
+				placeholder-class="placeholder"
+				@input="onOccupationInput"
+			/>
+
 			<text class="field-label">身份证照片</text>
 			<text class="field-hint">请上传身份证人像面与国徽面，照片需清晰完整</text>
 			<view class="id-card-row">
@@ -201,6 +236,11 @@
 	const avatarPath = ref('')
 	const lifePhotoPaths = ref<string[]>([])
 	const bio = ref('')
+	const genderCode = ref('')
+	const genderLabel = ref('请选择性别')
+	const age = ref(0)
+	const heightText = ref('')
+	const occupation = ref('')
 	const realName = ref('')
 	const idCardNumber = ref('')
 	const idCardFrontPath = ref('')
@@ -265,6 +305,11 @@
 			if (latest.value != null) {
 				// 展示后端允许回显的资料；真实姓名和身份证号不会由接口返回。
 				bio.value = latest.value.bio
+				genderCode.value = latest.value.gender
+				genderLabel.value = mapGenderLabel(latest.value.gender)
+				age.value = latest.value.age
+				heightText.value = latest.value.heightCm > 0 ? latest.value.heightCm.toString() : ''
+				occupation.value = latest.value.occupation
 				if (!isLocalPick(avatarPath.value)) {
 					avatarPath.value = latest.value.avatarAsset
 				}
@@ -297,6 +342,76 @@
 
 	function onBioInput(event: InputEvent) {
 		bio.value = event.detail.value
+	}
+
+	function onHeightInput(event: InputEvent) {
+		heightText.value = event.detail.value
+	}
+
+	function onOccupationInput(event: InputEvent) {
+		occupation.value = event.detail.value
+	}
+
+	function mapGenderLabel(code: string): string {
+		if (code == 'MALE') {
+			return '男'
+		}
+		if (code == 'FEMALE') {
+			return '女'
+		}
+		return '请选择性别'
+	}
+
+	function chooseGender() {
+		if (formLocked.value) {
+			return
+		}
+		const options = ['男', '女']
+		uni.showActionSheet({
+			itemList: options,
+			success: (result) => {
+				genderLabel.value = options[result.tapIndex]
+				genderCode.value = options[result.tapIndex] == '男' ? 'MALE' : 'FEMALE'
+			}
+		})
+	}
+
+	function chooseAge() {
+		if (formLocked.value) {
+			return
+		}
+		const options: string[] = []
+		for (let i = 18; i <= 40; i++) {
+			options.push(i.toString() + ' 岁')
+		}
+		uni.showActionSheet({
+			itemList: options,
+			success: (result) => {
+				age.value = 18 + result.tapIndex
+			}
+		})
+	}
+
+	// 共享公开资料（入驻必填）：gender MALE/FEMALE、age 18-40、height 100-250、occupation 1-50
+	function sharedProfileError(): string {
+		if (genderCode.value != 'MALE' && genderCode.value != 'FEMALE') {
+			return '请选择性别'
+		}
+		if (age.value < 18 || age.value > 40) {
+			return '请选择年龄（18-40）'
+		}
+		const heightValue = Number(heightText.value.trim())
+		if (heightText.value.trim().length == 0 || !(heightValue >= 100 && heightValue <= 250)) {
+			return '请填写 100-250 厘米的身高'
+		}
+		const occupationText = occupation.value.trim()
+		if (occupationText.length == 0) {
+			return '请填写职业'
+		}
+		if (occupationText.length > 50) {
+			return '职业最多 50 个字'
+		}
+		return ''
 	}
 
 	function onRealNameInput(event: InputEvent) {
@@ -465,11 +580,26 @@
 		if (submitting.value) {
 			return
 		}
+		const sharedError = sharedProfileError()
+		if (sharedError.length > 0) {
+			submitting.value = false
+			uni.showToast({
+				title: sharedError,
+				position: 'bottom',
+				icon: 'error'
+			})
+			return
+		}
 		submitting.value = true
+		const heightValue = Number(heightText.value.trim())
 		const draft = {
 			avatarPath: avatarPath.value,
 			lifePhotoPaths: lifePhotoPaths.value,
 			bio: bio.value,
+			gender: genderCode.value,
+			age: age.value,
+			heightCm: heightValue,
+			occupation: occupation.value.trim(),
 			realName: realName.value,
 			idCardNumber: idCardNumber.value,
 			idCardFrontPath: idCardFrontPath.value,
@@ -495,6 +625,8 @@
 				bio.value = ''
 				realName.value = ''
 				idCardNumber.value = ''
+				idCardFrontPath.value = ''
+				idCardBackPath.value = ''
 				refreshState()
 			}
 		})
@@ -819,6 +951,22 @@
 		background-color: $facetof-color-warm-background;
 		border: 1px solid $facetof-color-border;
 		border-radius: $facetof-radius-control;
+	}
+
+	.picker-row {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.picker-text {
+		font-size: 15px;
+		color: $facetof-color-ink;
+	}
+
+	.picker-arrow {
+		font-size: 15px;
+		color: #8D817B;
 	}
 
 	.placeholder {

@@ -21,7 +21,7 @@
 					<text class="membership-expire">有效期至 {{ membership.expireAt }}</text>
 				</view>
 				<view class="crown-circle">
-					<text class="crown-text">♛</text>
+					<image class="crown-icon-image" src="/static/membership/icon-crown.png" mode="aspectFit"></image>
 				</view>
 			</view>
 
@@ -33,7 +33,7 @@
 			<view class="benefit-card">
 				<view v-for="(benefit, index) in membership.benefits" :key="benefit.id" class="benefit-row" :class="index == membership.benefits.length - 1 ? 'benefit-row-last' : ''">
 					<view class="benefit-icon">
-						<text class="benefit-icon-text">{{ benefitIcon(benefit.iconType) }}</text>
+						<image class="benefit-icon-image" :src="benefitIcon(benefit.iconType)" mode="aspectFit"></image>
 					</view>
 					<view class="benefit-copy">
 						<text class="benefit-title">{{ benefit.title }}</text>
@@ -67,6 +67,26 @@
 				</view>
 			</view>
 
+			<view class="method-head">
+				<text class="section-title">支付方式</text>
+				<text class="section-subtitle">选择你的支付方式</text>
+			</view>
+
+			<view class="method-row">
+				<view class="method-chip" :class="paymentMethod == 'BALANCE' ? 'method-chip-active' : ''" @click="paymentMethod = 'BALANCE'">
+					<text class="method-text" :class="paymentMethod == 'BALANCE' ? 'method-text-active' : ''">余额支付</text>
+				</view>
+				<view class="method-chip" :class="paymentMethod == 'WECHAT_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'WECHAT_APP'">
+					<image class="method-icon" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
+					<text class="method-text" :class="paymentMethod == 'WECHAT_APP' ? 'method-text-active' : ''">微信支付</text>
+				</view>
+				<view class="method-chip" :class="paymentMethod == 'ALIPAY_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'ALIPAY_APP'">
+					<image class="method-icon" src="/static/ui/icon-alipay.png" mode="aspectFit"></image>
+					<text class="method-text" :class="paymentMethod == 'ALIPAY_APP' ? 'method-text-active' : ''">支付宝</text>
+				</view>
+			</view>
+			<text class="action-tip">{{ summary.isMember ? '已是会员，开通后有效期顺延' : '开通后会员权益即时发放' }}</text>
+
 			<view v-if="purchaseHistory.length > 0" class="history-head">
 				<text class="section-title">购买记录</text>
 				<text class="section-subtitle">最近 {{ purchaseHistory.length }} 笔</text>
@@ -90,19 +110,6 @@
 		</scroll-view>
 
 		<view class="action-bar">
-			<view class="method-row">
-				<view class="method-chip" :class="paymentMethod == 'BALANCE' ? 'method-chip-active' : ''" @click="paymentMethod = 'BALANCE'">
-					<text class="method-text" :class="paymentMethod == 'BALANCE' ? 'method-text-active' : ''">余额支付</text>
-				</view>
-				<view class="method-chip" :class="paymentMethod == 'WECHAT_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'WECHAT_APP'">
-					<image class="method-icon" src="/static/ui/icon-wechat-pay.png" mode="aspectFit"></image>
-					<text class="method-text" :class="paymentMethod == 'WECHAT_APP' ? 'method-text-active' : ''">微信支付</text>
-				</view>
-				<view class="method-chip" :class="paymentMethod == 'ALIPAY_APP' ? 'method-chip-active' : ''" @click="paymentMethod = 'ALIPAY_APP'">
-					<image class="method-icon" src="/static/ui/icon-alipay.png" mode="aspectFit"></image>
-					<text class="method-text" :class="paymentMethod == 'ALIPAY_APP' ? 'method-text-active' : ''">支付宝</text>
-				</view>
-			</view>
 			<view class="selected-row">
 				<text class="selected-label">已选{{ selectedPlanTitle }} · {{ selectedPlanDuration }}</text>
 				<view class="pay-row">
@@ -114,7 +121,6 @@
 			<view class="open-button" :class="submitting ? 'open-button-disabled' : ''" @click="openMembership">
 				<text class="open-text">{{ submitting ? '处理中...' : (summary.isMember ? '立即续费' : '立即开通') }}</text>
 			</view>
-			<text class="action-tip">{{ summary.isMember ? '已是会员，开通后有效期顺延' : '开通后会员权益即时发放' }}</text>
 		</view>
 	</view>
 </template>
@@ -124,6 +130,7 @@
 	import type {
 		MembershipBenefit,
 		MembershipPlan,
+		MembershipPlanBenefitData,
 		MembershipPlanData,
 		MembershipPurchaseData,
 		MembershipPurchaseListResult,
@@ -148,6 +155,8 @@
 		benefits: []
 	})
 	const plansRaw = ref<MembershipPlanData[]>([])
+	// 会员状态接口的已发放权益（仅当所选套餐未配置权益时兜底展示）
+	const summaryBenefitViews = ref<MembershipBenefit[]>([])
 	const purchaseHistory = ref<MembershipPurchaseData[]>([])
 	const selectedPlan = ref('')
 	const selectedPlanTitle = ref('请选择套餐')
@@ -176,18 +185,25 @@
 		return value.length >= 10 ? value.substring(0, 10) : value
 	}
 
+	function benefitIconType(code: string): string {
+		if (code.indexOf('COUPON') >= 0) {
+			return 'coupon'
+		}
+		if (code.indexOf('SUPPORT') >= 0) {
+			return 'support'
+		}
+		return 'star'
+	}
+
 	function benefitView(code: string, statusText: string): MembershipBenefit {
 		let title = code
 		let description = statusText
-		let iconType = 'star'
 		if (code.indexOf('COUPON') >= 0) {
 			title = '会员优惠券'
 			description = '会员周期内优惠券权益' + (statusText.length > 0 ? '（' + statusText + '）' : '')
-			iconType = 'coupon'
 		} else if (code.indexOf('SUPPORT') >= 0) {
 			title = '优先客服'
 			description = '会员专属客服通道' + (statusText.length > 0 ? '（' + statusText + '）' : '')
-			iconType = 'support'
 		} else if (code.indexOf('DISCOUNT') >= 0 || code.indexOf('PRICE') >= 0) {
 			title = '会员折扣'
 			description = '下单享会员优惠' + (statusText.length > 0 ? '（' + statusText + '）' : '')
@@ -198,7 +214,49 @@
 			id: code,
 			title: title,
 			description: description,
-			iconType: iconType
+			iconType: benefitIconType(code)
+		}
+	}
+
+	// 套餐支持的权益视图：优先用接口返回的名称/说明，缺失时按权益代码映射中文
+	function planBenefitView(benefit: MembershipPlanBenefitData): MembershipBenefit {
+		if (benefit.name.length > 0 || benefit.description.length > 0) {
+			return {
+				id: benefit.code.length > 0 ? benefit.code : benefit.name,
+				title: benefit.name.length > 0 ? benefit.name : benefit.code,
+				description: benefit.description,
+				iconType: benefitIconType(benefit.code)
+			}
+		}
+		return benefitView(benefit.code, '')
+	}
+
+	// 展示权益 = 所选套餐支持的权益；套餐未配置权益时回退会员已发放权益
+	function applyDisplayedBenefits() {
+		const benefits: MembershipBenefit[] = []
+		const planNo = selectedPlan.value
+		if (planNo.length > 0) {
+			for (let i = 0; i < plansRaw.value.length; i++) {
+				if (plansRaw.value[i].planNo == planNo) {
+					const planBenefits = plansRaw.value[i].benefits
+					for (let j = 0; j < planBenefits.length; j++) {
+						benefits.push(planBenefitView(planBenefits[j]))
+					}
+					break
+				}
+			}
+		}
+		if (benefits.length == 0) {
+			for (let i = 0; i < summaryBenefitViews.value.length; i++) {
+				benefits.push(summaryBenefitViews.value[i])
+			}
+		}
+		membership.value = {
+			membershipName: membership.value.membershipName,
+			expireAt: membership.value.expireAt,
+			status: membership.value.status,
+			benefits: benefits,
+			plans: membership.value.plans
 		}
 	}
 
@@ -213,14 +271,16 @@
 			for (let i = 0; i < data.benefits.length; i++) {
 				benefits.push(benefitView(data.benefits[i].code, data.benefits[i].statusText))
 			}
+			summaryBenefitViews.value = benefits
 			const period = data.period
 			membership.value = {
 				membershipName: data.planName.length > 0 ? data.planName : 'FaceTo 会员',
 				expireAt: period != null ? dateOnly(period.endsAt) : '--',
 				status: data.isMember ? '会员有效' : '未开通',
-				benefits: benefits,
+				benefits: membership.value.benefits,
 				plans: membership.value.plans
 			}
+			applyDisplayedBenefits()
 		})
 	}
 
@@ -254,6 +314,8 @@
 			}
 			if (selectedPlan.value.length == 0 && raw.length > 0) {
 				selectPlan(raw[0].planNo)
+			} else {
+				applyDisplayedBenefits()
 			}
 		})
 	}
@@ -281,6 +343,7 @@
 				selectedPlanPrice.value = (plan.priceAmountMinor / 100).toFixed(2)
 				selectedPlanCode = plan.code
 				selectedPlanAmountMinor = plan.priceAmountMinor
+				applyDisplayedBenefits()
 				return
 			}
 		}
@@ -393,14 +456,15 @@
 		})
 	}
 
+	// 权益图标（设计稿）：客服=耳机、优惠券=百分比券、其他/折扣=星光
 	function benefitIcon(type: string): string {
 		if (type == 'support') {
-			return '♧'
+			return '/static/membership/icon-benefit-support.png'
 		}
 		if (type == 'coupon') {
-			return '券'
+			return '/static/membership/icon-benefit-coupon.png'
 		}
-		return '✦'
+		return '/static/membership/icon-benefit-star.png'
 	}
 
 	function goBack() {
@@ -522,14 +586,11 @@
 		height: 180rpx;
 		align-items: center;
 		justify-content: center;
-		background-color: rgba(255, 255, 255, 0.18);
-		border: 2rpx solid rgba(255, 255, 255, 0.24);
-		border-radius: 50%;
 	}
 
-	.crown-text {
-		font-size: 82rpx;
-		color: rgba(255, 255, 255, 0.72);
+	.crown-icon-image {
+		width: 180rpx;
+		height: 180rpx;
 	}
 
 	.benefit-head,
@@ -580,10 +641,9 @@
 		border-radius: 18rpx;
 	}
 
-	.benefit-icon-text {
-		font-size: 30rpx;
-		font-weight: 700;
-		color: #B87916;
+	.benefit-icon-image {
+		width: 40rpx;
+		height: 40rpx;
 	}
 
 	.benefit-copy {
@@ -686,7 +746,8 @@
 	}
 
 	.bottom-safe-space {
-		height: 20rpx;
+		height: 240rpx;
+		margin-bottom: var(--uni-safe-area-inset-bottom);
 	}
 
 	.action-bar {
@@ -730,13 +791,13 @@
 
 	.pay-value {
 		margin-left: 4rpx;
-		font-size: 42rpx;
+		font-size: 38rpx;
 		font-weight: 700;
 		color: #253047;
 	}
 
 	.open-button {
-		height: 92rpx;
+		height: 88rpx;
 		align-items: center;
 		justify-content: center;
 		margin-top: 14rpx;
@@ -751,13 +812,20 @@
 	}
 
 	.action-tip {
-		margin-top: 12rpx;
-		text-align: center;
+		margin: 14rpx 36rpx 0;
 		font-size: 22rpx;
-		color: #253047;
+		line-height: 34rpx;
+		color: #8D817B;
 	}
+	.method-head {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin: 38rpx 32rpx 18rpx;
+	}
+
 	.method-row {
-		margin-bottom: 16rpx;
+		margin: 0 32rpx;
 		flex-direction: row;
 		justify-content: space-between;
 	}

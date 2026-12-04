@@ -150,7 +150,8 @@ import {
   MembershipPlanData,
   MembershipPurchaseResult,
   MembershipPurchaseListResult,
-  MembershipPurchaseData} from '../types/models.uts'
+  MembershipPurchaseData,
+  MomentDraftUploadResult} from '../types/models.uts'
 import * as mockAuth from './mock-auth.uts'
 import * as authApi from './auth-api.uts'
 import * as mockPublic from './mock-public.uts'
@@ -488,6 +489,11 @@ function mockPlan(index: number): MembershipPlanData {
     durationDays: index == 1 ? 30 : (index == 2 ? 90 : 365),
     currency: 'CNY',
     priceAmountMinor: index == 1 ? 1900 : (index == 2 ? 4900 : 15800),
+    benefits: [
+      { code: 'MEMBER_COUPON', name: '会员优惠券', description: '会员周期内优惠券权益' },
+      { code: 'PRIORITY_SUPPORT', name: '优先客服', description: '会员专属客服通道' },
+      { code: 'MEMBER_DISCOUNT', name: '会员折扣', description: '下单享会员优惠' }
+    ],
     status: 'ACTIVE',
     statusText: '在售',
     sortOrder: index
@@ -708,6 +714,10 @@ export function updateProviderProfileData(draft: ProviderProfileUpdateDraft): Pr
   return providerBusinessApi.updateProviderProfile(draft)
 }
 
+export function updateProviderAcceptOrdersData(expectedVersion: number, acceptOrders: boolean): Promise<ProviderProfileResult> {
+  return providerBusinessApi.updateProviderAcceptOrders(expectedVersion, acceptOrders)
+}
+
 export function getProviderTagOptions(): Promise<ProviderOptionListResult> {
   return providerBusinessApi.getProviderTags()
 }
@@ -777,18 +787,18 @@ export function getProviderAvailability(
 
 export function createBookingOrder(
   serviceId: string,
-  slotId: string,
+  startAt: string,
+  durationMinutes: number,
   note: string,
   expectedServiceVersion: number,
-  expectedSlotVersion: number,
   locationSelectionToken: string,
   couponNo: string = ''
 ): Promise<BookingOrderResult> {
-  return ordersApi.createBookingOrder(serviceId, slotId, note, expectedServiceVersion, expectedSlotVersion, locationSelectionToken, couponNo)
+  return ordersApi.createBookingOrder(serviceId, startAt, durationMinutes, note, expectedServiceVersion, locationSelectionToken, couponNo)
 }
 
-export function quoteBookingOrder(serviceId: string, slotId: string, couponNo: string = ''): Promise<OrderQuoteResult> {
-  return ordersApi.quoteBookingOrder(serviceId, slotId, couponNo)
+export function quoteBookingOrder(serviceId: string, startAt: string, durationMinutes: number, couponNo: string = '', locationSelectionToken: string = ''): Promise<OrderQuoteResult> {
+  return ordersApi.quoteBookingOrder(serviceId, startAt, durationMinutes, couponNo, locationSelectionToken)
 }
 
 export function payBookingOrder(orderNo: string, expectedVersion: number, paymentMethod: string = 'BALANCE'): Promise<BookingOrderResult> {
@@ -1012,18 +1022,6 @@ export function confirmAccountDeletionData(code: string): Promise<DeletionConfir
   })
 }
 
-// 强制注销（跳过注销条件；二次确认后调用）
-export function forceConfirmAccountDeletionData(): Promise<DeletionConfirmResult> {
-  return new Promise<DeletionConfirmResult>((resolve) => {
-    if (isMockChatSession()) {
-      resolve({ ok: true, code: 'FORCE_DELETION_COMPLETED', message: '账号已注销', phoneMasked: '138****8000' })
-      return
-    }
-    accountApi.forceConfirmAccountDeletion().then((result: DeletionConfirmResult) => {
-      resolve(result)
-    })
-  })
-}
 
 // 公司简介（含营业执照，二者合并展示）
 export function getCompanyProfileData(): Promise<CompanyProfileResult> {
@@ -1520,6 +1518,28 @@ export function getProviderMomentData(id: string): Promise<ProviderMomentResult>
     })
   }
   return providerMomentsApi.getProviderMomentItem(id)
+}
+
+// 草稿媒体预上传（图片/视频/封面）：页面记住返回的 media_id 后续复用
+export function uploadProviderMomentDraftMediaData(draft: ProviderMomentDraftInput): Promise<MomentDraftUploadResult> {
+  return new Promise<MomentDraftUploadResult>((resolve) => {
+    if (sessionState.userId.startsWith('test-') || sessionState.userId.startsWith('mock-')) {
+      const ids: string[] = []
+      for (let i = 0; i < draft.mediaPaths.length; i++) {
+        const previous = i < draft.mediaIds.length ? draft.mediaIds[i] : ''
+        ids.push(previous.length > 0 ? previous : 'mock-moment-media-' + Date.now().toString() + '-' + i.toString())
+      }
+      let coverId = draft.coverMediaId
+      if (coverId.length == 0 && draft.coverMediaPath.length > 0) {
+        coverId = 'mock-moment-cover-' + Date.now().toString()
+      }
+      resolve({ ok: true, message: '素材已就绪', mediaIds: ids, coverMediaId: coverId })
+      return
+    }
+    providerMomentsApi.uploadProviderMomentDraftMedia(draft).then((result: MomentDraftUploadResult) => {
+      resolve(result)
+    })
+  })
 }
 
 export function saveProviderMomentData(draft: ProviderMomentDraftInput, publishAfter: boolean): Promise<ProviderMomentResult> {

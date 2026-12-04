@@ -18,13 +18,22 @@ import {
   HttpResult
 } from './api-client.uts'
 import { getAccessToken } from '../state/session-state.uts'
+import { API_CONFIG } from './api-config.uts'
 
 function mediaUrl(media: any): string {
   if (media == null) {
     return ''
   }
   const display = stringValue(media, 'display_url')
-  return display.length > 0 ? display : stringValue(media, 'content_url')
+  const value = display.length > 0 ? display : stringValue(media, 'content_url')
+  if (value.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && value.startsWith('http://' + secureHost)) {
+      return 'https://' + value.substring(7)
+    }
+  }
+  return value
 }
 
 function firstCategory(data: any): string {

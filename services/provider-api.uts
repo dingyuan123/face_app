@@ -142,6 +142,10 @@ function mapApplication(body: any): ProviderApplicationRecord {
     lifePhotoAsset: firstMediaUrl(lifeMedia),
     lifePhotoAssets: lifeAssets,
     bio: stringValue(data, 'introduction'),
+    gender: stringValue(data, 'gender'),
+    age: numberValue(data, 'age'),
+    heightCm: numberValue(data, 'height_cm'),
+    occupation: stringValue(data, 'occupation'),
     realName: '',
     idCardMasked: '',
     version: numberValue(data, 'version'),
@@ -308,6 +312,21 @@ function uploadLifePhotos(paths: string[], index: number, mediaIds: string[]): P
   })
 }
 
+// 共享公开资料校验：入驻申请为必填（gender/age/height_cm/occupation）
+function invalidSharedProfile(draft: ProviderApplicationDraft): boolean {
+  if (draft.gender != 'MALE' && draft.gender != 'FEMALE') {
+    return true
+  }
+  if (draft.age < 18 || draft.age > 40) {
+    return true
+  }
+  if (draft.heightCm < 100 || draft.heightCm > 250) {
+    return true
+  }
+  const occupation = draft.occupation.trim()
+  return occupation.length == 0 || occupation.length > 50
+}
+
 // 上传申请图片并创建入驻申请。生活照必须满足后端 3-9 张约束。
 export function submitProviderApplicationApi(draft: ProviderApplicationDraft): Promise<ProviderSubmitResult> {
   if (draft.avatarPath.length == 0) {
@@ -323,6 +342,11 @@ export function submitProviderApplicationApi(draft: ProviderApplicationDraft): P
   if (draft.bio.trim().length < 8 || draft.realName.trim().length < 2 || draft.idCardNumber.trim().length != 18) {
     return new Promise<ProviderSubmitResult>((resolve) => {
       resolve(submitResult(false, 'INVALID_APPLICATION', '请完整填写申请资料', null))
+    })
+  }
+  if (invalidSharedProfile(draft)) {
+    return new Promise<ProviderSubmitResult>((resolve) => {
+      resolve(submitResult(false, 'INVALID_SHARED_PROFILE', '请填写性别、年龄（18-40）、身高（100-250）和职业（50 字内）', null))
     })
   }
   if (draft.idCardFrontPath.length == 0 || draft.idCardBackPath.length == 0) {
@@ -354,6 +378,10 @@ export function submitProviderApplicationApi(draft: ProviderApplicationDraft): P
           }
       return apiPost('/provider-applications/', {
         introduction: draft.bio.trim(),
+        gender: draft.gender,
+        age: draft.age,
+        height_cm: draft.heightCm,
+        occupation: draft.occupation.trim(),
         real_name: draft.realName.trim(),
         id_card_number: draft.idCardNumber.trim(),
         avatar_media_id: avatarMedia.mediaId,
@@ -387,6 +415,10 @@ export function updateProviderApplicationApi(
       resolve(submitResult(false, 'INVALID_APPLICATION', '请完整填写申请资料', null))
       return
     }
+    if (invalidSharedProfile(draft)) {
+      resolve(submitResult(false, 'INVALID_SHARED_PROFILE', '请填写性别、年龄（18-40）、身高（100-250）和职业（50 字内）', null))
+      return
+    }
     if (draft.emergencyContactName.trim().length < 2 || !isMainlandPhone(draft.emergencyContactPhone)) {
       resolve(submitResult(false, 'INVALID_EMERGENCY_CONTACT', '请填写正确的紧急联系人姓名和手机号', null))
       return
@@ -399,6 +431,10 @@ export function updateProviderApplicationApi(
     const submitWithMedia = (avatarMediaId: string, lifePhotoMediaIds: string[], idCardFrontMediaId: string, idCardBackMediaId: string) => {
       const body: any = {
         introduction: draft.bio.trim(),
+        gender: draft.gender,
+        age: draft.age,
+        height_cm: draft.heightCm,
+        occupation: draft.occupation.trim(),
         real_name: draft.realName.trim(),
         id_card_number: draft.idCardNumber.trim(),
         emergency_contact_name: draft.emergencyContactName.trim(),

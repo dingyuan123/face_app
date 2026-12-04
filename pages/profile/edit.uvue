@@ -44,9 +44,30 @@
 
 				<text class="field-label">年龄</text>
 				<view class="select-field" @click="chooseAge">
-					<text class="select-text">{{ age }}</text>
+					<text class="select-text">{{ age > 0 ? age + ' 岁' : '请选择年龄' }}</text>
 					<text class="select-arrow">⌄</text>
 				</view>
+
+				<text class="field-label">身高</text>
+				<input
+					class="field-input"
+					type="number"
+					:value="heightText"
+					maxlength="3"
+					placeholder="请输入身高（100-250 厘米）"
+					placeholder-class="field-placeholder"
+					@input="onHeightInput"
+				/>
+
+				<text class="field-label">职业</text>
+				<input
+					class="field-input"
+					:value="occupation"
+					maxlength="50"
+					placeholder="请输入职业（50 字以内）"
+					placeholder-class="field-placeholder"
+					@input="onOccupationInput"
+				/>
 
 				<text class="field-label">所在城市</text>
 				<view class="select-field" @click="chooseCity">
@@ -120,6 +141,8 @@
 	const gender = ref('未填写')
 	const genderCode = ref('')
 	const age = ref(0)
+	const heightText = ref('')
+	const occupation = ref('')
 	const cityCode = ref('')
 	const city = ref('请选择城市')
 	const bio = ref('')
@@ -247,6 +270,8 @@
 			genderCode.value = profile.gender
 			gender.value = mapGenderLabel(profile.gender)
 			age.value = profile.age
+			heightText.value = profile.heightCm > 0 ? profile.heightCm.toString() : ''
+			occupation.value = profile.occupation
 			cityCode.value = profile.cityCode
 			city.value = profile.cityName.length > 0 ? profile.cityName : '请选择城市'
 			bio.value = profile.signature
@@ -277,6 +302,48 @@
 
 	function onBioInput(event: InputEvent) {
 		bio.value = event.detail.value
+	}
+
+	function onHeightInput(event: InputEvent) {
+		heightText.value = event.detail.value
+	}
+
+	function onOccupationInput(event: InputEvent) {
+		occupation.value = event.detail.value
+	}
+
+	// 共享公开资料校验：gender MALE/FEMALE、age 18-40、height 100-250、occupation 1-50；
+	// 新建资料四项必填，历史资料允许留空不强制补填。
+	function sharedProfileError(): string {
+		const heightValue = Number(heightText.value.trim())
+		const heightOk = heightText.value.trim().length > 0 && heightValue >= 100 && heightValue <= 250
+		const occupationText = occupation.value.trim()
+		const isNewProfile = profileVersion.value == 0
+		if (isNewProfile && genderCode.value.length == 0) {
+			return '请选择性别'
+		}
+		if (genderCode.value.length > 0 && genderCode.value != 'MALE' && genderCode.value != 'FEMALE') {
+			return '性别取值无效'
+		}
+		if (isNewProfile && age.value < 18) {
+			return '请选择年龄'
+		}
+		if (age.value > 0 && (age.value < 18 || age.value > 40)) {
+			return '年龄需在 18-40 岁之间'
+		}
+		if (isNewProfile && heightText.value.trim().length == 0) {
+			return '请填写身高'
+		}
+		if (heightText.value.trim().length > 0 && !heightOk) {
+			return '身高需在 100-250 厘米之间'
+		}
+		if (isNewProfile && occupationText.length == 0) {
+			return '请填写职业'
+		}
+		if (occupationText.length > 50) {
+			return '职业最多 50 个字'
+		}
+		return ''
 	}
 
 	function chooseAvatar() {
@@ -342,13 +409,25 @@
 		if (saving.value) {
 			return
 		}
+		const sharedError = sharedProfileError()
+		if (sharedError.length > 0) {
+			uni.showToast({
+				title: sharedError,
+				position: 'bottom',
+				icon: 'error'
+			})
+			return
+		}
 		saving.value = true
+		const heightValue = Number(heightText.value.trim())
 		const draft: UserProfileUpdateDraft = {
 			expectedVersion: profileVersion.value,
 			nickname: nickname.value,
 			avatarMediaId: '',
 			gender: genderCode.value,
 			age: age.value,
+			heightCm: heightText.value.trim().length > 0 ? heightValue : 0,
+			occupation: occupation.value.trim(),
 			cityCode: cityCode.value,
 			signature: bio.value,
 			interestTagCodes: selectedTagCodes.value

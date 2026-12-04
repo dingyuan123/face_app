@@ -13,6 +13,10 @@ export type ProviderApplicationDraft = {
   avatarPath: string,
   lifePhotoPaths: string[],
   bio: string,
+  gender: string,
+  age: number,
+  heightCm: number,
+  occupation: string,
   realName: string,
   idCardNumber: string,
   idCardFrontPath: string,
@@ -31,6 +35,10 @@ export type ProviderApplicationRecord = {
   lifePhotoAsset: string,
   lifePhotoAssets: string[],
   bio: string,
+  gender: string,
+  age: number,
+  heightCm: number,
+  occupation: string,
   realName: string,
   idCardMasked: string,
   version: number,
@@ -89,7 +97,10 @@ export type HomeFeedItem = {
   verified: boolean,
   favorited: boolean,
   coverLabel: string,
-  coverImages: string[]
+  coverUrls: string[],
+  coverKinds: string[],
+  coverPosters: string[],
+  coverDurations: string[]
 }
 
 
@@ -366,7 +377,10 @@ export type ProviderDetail = {
   themeTitle: string,
   subtitle: string,
   bio: string,
+  gender: string,
   age: number,
+  heightCm: number,
+  occupation: string,
   city: string,
   distance: string,
   verified: boolean,
@@ -563,8 +577,8 @@ export type BookingDraft = {
   locationName: string,
   locationAddress: string,
   locationTip: string,
-  selectedSlotId: string,
-  selectedSlotVersion: number,
+  startAt: string,
+  durationMinutes: number,
   selectedDate: string,
   selectedTime: string,
   timeRange: string,
@@ -611,7 +625,11 @@ export type OrderQuoteData = {
   payableAmountMinor: number,
   payableDisplay: string,
   serviceVersion: number,
-  slotVersion: number
+  slotVersion: number,
+  bookingMode: string,
+  startAt: string,
+  endAt: string,
+  durationMinutes: number
 }
 
 export type OrderQuoteResult = {
@@ -939,6 +957,12 @@ export type MembershipBenefitData = {
   statusText: string
 }
 
+export type MembershipPlanBenefitData = {
+  code: string,
+  name: string,
+  description: string
+}
+
 export type MembershipPlanData = {
   planNo: string,
   code: string,
@@ -947,6 +971,7 @@ export type MembershipPlanData = {
   durationDays: number,
   currency: string,
   priceAmountMinor: number,
+  benefits: MembershipPlanBenefitData[],
   status: string,
   statusText: string,
   sortOrder: number
@@ -1320,6 +1345,8 @@ export type ProviderMomentManageItem = {
   content: string,
   type: string,
   typeText: string,
+  categoryCode: string,
+  categoryText: string,
   videoUrl: string,
   coverMediaId: string,
   coverImage: string,
@@ -1361,6 +1388,7 @@ export type ProviderMomentDraftInput = {
   id: string,
   expectedVersion: number,
   type: string,
+  categoryCode: string,
   content: string,
   mediaPaths: string[],
   mediaIds: string[],
@@ -1394,6 +1422,14 @@ export type MomentMediaUploadResult = {
   message: string,
   mediaId: string,
   displayUrl: string
+}
+
+// 动态草稿媒体预上传结果：media_id 由页面记住，未更换媒体时保存/发布直接复用
+export type MomentDraftUploadResult = {
+  ok: boolean,
+  message: string,
+  mediaIds: string[],
+  coverMediaId: string
 }
 
 export type ProviderManageServiceItem = {
@@ -1739,6 +1775,8 @@ export type UserProfile = {
   avatarUrl: string,
   gender: string,
   age: number,
+  heightCm: number,
+  occupation: string,
   cityCode: string,
   cityName: string,
   signature: string,
@@ -1755,6 +1793,8 @@ export type UserProfileUpdateDraft = {
   avatarMediaId: string,
   gender: string,
   age: number,
+  heightCm: number,
+  occupation: string,
   cityCode: string,
   signature: string,
   interestTagCodes: string[]
@@ -1800,12 +1840,18 @@ export type ProviderProfileData = {
   nickname: string,
   signature: string,
   introduction: string,
+  gender: string,
+  age: number,
+  heightCm: number,
+  occupation: string,
   avatarUrl: string,
   avatarMediaId: string,
   photoUrls: string[],
   photoMediaIds: string[],
   categoryCodes: string[],
+  categoryLabel: string,
   tagCodes: string[],
+  acceptOrders: boolean,
   updatedAt: string
 }
 
@@ -1814,6 +1860,10 @@ export type ProviderProfileUpdateDraft = {
   nickname: string,
   signature: string,
   introduction: string,
+  gender: string,
+  age: number,
+  heightCm: number,
+  occupation: string,
   avatarPath: string,
   avatarMediaId: string,
   photoPaths: string[],

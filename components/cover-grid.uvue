@@ -1,0 +1,212 @@
+<template>
+	<view class="cover-grid">
+		<view v-for="(url, index) in urls" :key="index" class="tile" :class="tileClass(index)">
+			<image v-if="kinds[index] == 'video' && posters[index].length > 0" class="tile-image" :src="posters[index]" mode="aspectFill"></image>
+			<image v-else-if="kinds[index] == 'image' && url.length > 0" class="tile-image" :src="url" mode="aspectFill"></image>
+			<view v-else class="tile-placeholder" :class="kinds[index] == 'video' ? 'tile-placeholder-video' : ''"></view>
+			<view v-if="kinds[index] == 'video'" class="video-badge">
+				<text class="video-badge-play">▶</text>
+				<text v-if="durations[index].length > 0" class="video-badge-time">{{ durations[index] }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	// 首页卡片媒体墙（图片/视频混排）：
+	// urls/kinds/posters/durations 为平行字符串数组（kinds: image|video|placeholder），由 home-api 统一补齐到 3~5 格。
+	// 视频瓦片：有 poster_url 显示真实封面，否则深色瓦片 + ▶ 与时长。
+	const props = defineProps({
+		urls: {
+			type: Array,
+			default: () => []
+		},
+		kinds: {
+			type: Array,
+			default: () => []
+		},
+		posters: {
+			type: Array,
+			default: () => []
+		},
+		durations: {
+			type: Array,
+			default: () => []
+		}
+	})
+
+	// 布局：3 张=1大+2小；4 张=1大+3小；5 张=2大+3小
+	function tileClass(index: number): string {
+		const count = props.urls.length
+		if (count >= 5) {
+			if (index == 0) {
+				return 'pos-five-big-a'
+			}
+			if (index == 1) {
+				return 'pos-five-big-b'
+			}
+			if (index == 2) {
+				return 'pos-five-small-a'
+			}
+			if (index == 3) {
+				return 'pos-five-small-b'
+			}
+			return 'pos-five-small-c'
+		}
+		if (count == 4) {
+			if (index == 0) {
+				return 'pos-main'
+			}
+			if (index == 1) {
+				return 'pos-side-3-a'
+			}
+			if (index == 2) {
+				return 'pos-side-3-b'
+			}
+			return 'pos-side-3-c'
+		}
+		if (index == 0) {
+			return 'pos-main'
+		}
+		if (index == 1) {
+			return 'pos-side-2-a'
+		}
+		return 'pos-side-2-b'
+	}
+</script>
+
+<style lang="scss">
+	/* 白色容器：仅在瓦片之间的 2px 缝隙露出，外边缘无缝 */
+	.cover-grid {
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+		background-color: #FFFFFF;
+	}
+
+	.tile {
+		position: absolute;
+		overflow: hidden;
+	}
+
+	.tile-image {
+		width: 100%;
+		height: 100%;
+	}
+
+	.tile-placeholder {
+		width: 100%;
+		height: 100%;
+		background-color: #F6E8E2;
+	}
+
+	.tile-placeholder-video {
+		background-image: linear-gradient(to bottom right, #2B211D, #5A4038);
+	}
+
+	.video-badge {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 44rpx;
+		padding: 0 12rpx;
+		flex-direction: row;
+		align-items: center;
+		background-color: rgba(31, 26, 23, 0.55);
+	}
+
+	.video-badge-play {
+		font-size: 20rpx;
+		color: #FFFFFF;
+	}
+
+	.video-badge-time {
+		margin-left: 8rpx;
+		font-size: 20rpx;
+		color: #FFFFFF;
+	}
+
+	/* 布局说明：所有瓦片贴满外边缘；相邻瓦片间留 2px（容器白色背景露出形成分隔线）。
+	   竖排中非最后一张高度减 2px、横排中左侧列宽减 2px，实现“只有内部有分隔线” */
+
+	/* 3 张：左 1 大 + 右 2 小（上下） */
+	.pos-main {
+		left: 0;
+		top: 0;
+		width: calc(62% - 2px);
+		height: 100%;
+	}
+
+	.pos-side-2-a {
+		left: 62%;
+		top: 0;
+		width: 38%;
+		height: calc(50% - 2px);
+	}
+
+	.pos-side-2-b {
+		left: 62%;
+		top: 50%;
+		width: 38%;
+		height: 50%;
+	}
+
+	/* 4 张：左 1 大 + 右 3 小（上下） */
+	.pos-side-3-a {
+		left: 62%;
+		top: 0;
+		width: 38%;
+		height: calc(33.34% - 2px);
+	}
+
+	.pos-side-3-b {
+		left: 62%;
+		top: 33.33%;
+		width: 38%;
+		height: calc(33.33% - 2px);
+	}
+
+	.pos-side-3-c {
+		left: 62%;
+		top: 66.66%;
+		width: 38%;
+		height: 33.34%;
+	}
+
+	/* 5 张：左 2 大（上下）+ 右 3 小（上下） */
+	.pos-five-big-a {
+		left: 0;
+		top: 0;
+		width: calc(62% - 2px);
+		height: calc(50% - 2px);
+	}
+
+	.pos-five-big-b {
+		left: 0;
+		top: 50%;
+		width: calc(62% - 2px);
+		height: 50%;
+	}
+
+	.pos-five-small-a {
+		left: 62%;
+		top: 0;
+		width: 38%;
+		height: calc(33.34% - 2px);
+	}
+
+	.pos-five-small-b {
+		left: 62%;
+		top: 33.33%;
+		width: 38%;
+		height: calc(33.33% - 2px);
+	}
+
+	.pos-five-small-c {
+		left: 62%;
+		top: 66.66%;
+		width: 38%;
+		height: 33.34%;
+	}
+</style>

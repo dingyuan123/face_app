@@ -15,7 +15,15 @@
 			@change="changeTab"
 		></segment-tabs>
 
-		<scroll-view class="content-scroll" direction="vertical" :show-scrollbar="false">
+		<scroll-view
+			class="content-scroll"
+			direction="vertical"
+			:show-scrollbar="false"
+			refresher-enabled="true"
+			:refresher-triggered="refreshing"
+			@refresherrefresh="onPullRefresh"
+			@scrolltolower="loadMore"
+		>
 			<view class="content">
 			<view v-if="loading && conversations.length == 0" class="skeleton-mask">
 			<skeleton-block width="640rpx" height="52rpx"></skeleton-block>
@@ -64,6 +72,13 @@
 					</view>
 				</view>
 
+				<view v-if="loadingMore" class="load-more-state">
+					<text class="load-more-text">加载中...</text>
+				</view>
+				<view v-else-if="conversations.length > 0 && !convHasMore" class="load-more-state">
+					<text class="load-more-text">没有更多会话了</text>
+				</view>
+
 				<view class="bottom-space"></view>
 			</view>
 		</scroll-view>
@@ -95,6 +110,10 @@
 	const selectedTab = ref('订单消息')
 	const conversations = ref<ChatConversation[]>([])
 	const loading = ref(false)
+	const refreshing = ref(false)
+	const loadingMore = ref(false)
+	const convCursor = ref('')
+	const convHasMore = ref(false)
 
 	function orderStatusLabel(status: string): string {
 		if (status == 'PENDING_PAYMENT') {
@@ -233,6 +252,51 @@
 		}
 	}
 
+	// 下拉刷新：重新拉取第一页会话
+	function onPullRefresh() {
+		refreshing.value = true
+		refreshThreads()
+	}
+
+	// 上拉加载更多会话（游标翻页）
+	function loadMore() {
+		if (loadingMore.value || refreshing.value || !convHasMore.value || convCursor.value.length == 0 || !sessionState.loggedIn) {
+			return
+		}
+		loadingMore.value = true
+		getChatConversationList(convCursor.value, 50).then((result: ChatConversationListResult) => {
+			loadingMore.value = false
+			if (!result.ok) {
+				uni.showToast({
+					title: result.message,
+					position: 'bottom',
+					icon: 'none'
+				})
+				return
+			}
+			convCursor.value = result.nextCursor
+			convHasMore.value = result.hasMore
+			// 追加去重
+			const next: ChatConversation[] = []
+			for (let i = 0; i < conversations.value.length; i++) {
+				next.push(conversations.value[i])
+			}
+			for (let i = 0; i < result.items.length; i++) {
+				let exists = false
+				for (let j = 0; j < next.length; j++) {
+					if (next[j].conversationId == result.items[i].conversationId) {
+						exists = true
+						break
+					}
+				}
+				if (!exists) {
+					next.push(result.items[i])
+				}
+			}
+			conversations.value = next
+		})
+	}
+
 	function refreshThreads() {
 		// 缓存优先：有上次会话摘要先秒开显示，接口返回后再覆盖
 		if (conversations.value.length == 0) {
@@ -252,15 +316,20 @@
 		if (selectedTab.value != '订单消息') {
 			// 系统通知后续阶段接入
 			conversations.value = []
+			refreshing.value = false
 			return
 		}
 		if (!sessionState.loggedIn) {
 			conversations.value = []
+			refreshing.value = false
 			return
 		}
 		getChatConversationList('', 50).then((result: ChatConversationListResult) => {
 			loading.value = false
+			refreshing.value = false
 			if (result.ok) {
+				convCursor.value = result.nextCursor
+				convHasMore.value = result.hasMore
 				const items: ChatConversation[] = []
 				for (let i = 0; i < result.items.length; i++) {
 					items.push(result.items[i])
@@ -477,6 +546,16 @@
 		background-color: $facetof-color-background;
 		border: 1px solid $facetof-color-border;
 		border-radius: $facetof-radius-card;
+	}
+
+	.load-more-state {
+		padding: 22rpx 0;
+		align-items: center;
+	}
+
+	.load-more-text {
+		font-size: 24rpx;
+		color: #B9A9A2;
 	}
 
 	.thread-item {

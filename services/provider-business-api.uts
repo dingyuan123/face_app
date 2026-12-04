@@ -71,7 +71,16 @@ function absoluteUrl(url: string): string {
   if (url.length == 0) {
     return ''
   }
-  if (url.startsWith('http://') || url.startsWith('https://')) {
+  if (url.startsWith('https://')) {
+    return url
+  }
+  if (url.startsWith('http://')) {
+    // 与 API 同源的 http 媒体地址升级为 https：真机默认禁用明文 HTTP，
+    // 后端经代理生成的签名媒体地址可能丢失 https 协议
+    const secureHost = API_CONFIG.origin.startsWith('https://') ? API_CONFIG.origin.substring(8) : ''
+    if (secureHost.length > 0 && url.startsWith('http://' + secureHost)) {
+      return 'https://' + url.substring(7)
+    }
     return url
   }
   return API_CONFIG.origin + url
@@ -118,6 +127,17 @@ function mapProfile(body: any): ProviderProfileData {
       }
     }
   }
+  // 类目中文名（ProviderProfileResponse.categories，生效资料展示用）
+  let categoryLabel = ''
+  const rawCategoryDisplay = data['categories']
+  if (rawCategoryDisplay != null) {
+    for (let i = 0; i < rawCategoryDisplay.length; i++) {
+      const name = stringValue(rawCategoryDisplay[i], 'name')
+      if (name.length > 0) {
+        categoryLabel = categoryLabel.length == 0 ? name : categoryLabel + ' / ' + name
+      }
+    }
+  }
   const categoryCodes: string[] = []
   const rawCategories = data['category_codes']
   if (rawCategories != null) {
@@ -137,12 +157,18 @@ function mapProfile(body: any): ProviderProfileData {
     nickname: stringValue(data, 'nickname'),
     signature: stringValue(data, 'signature'),
     introduction: stringValue(data, 'introduction'),
+    gender: stringValue(data, 'gender'),
+    age: numberValue(data, 'age'),
+    heightCm: numberValue(data, 'height_cm'),
+    occupation: stringValue(data, 'occupation'),
     avatarUrl: displayUrl(avatar),
     avatarMediaId: mediaId(avatar),
     photoUrls: photoUrls,
     photoMediaIds: photoIds,
     categoryCodes: categoryCodes,
+    categoryLabel: categoryLabel,
     tagCodes: tagCodes,
+    acceptOrders: data['accept_orders'] == true,
     updatedAt: stringValue(data, 'updated_at')
   }
 }
@@ -271,6 +297,19 @@ export function getProviderProfile(): Promise<ProviderProfileResult> {
   })
 }
 
+export function updateProviderAcceptOrders(expectedVersion: number, acceptOrders: boolean): Promise<ProviderProfileResult> {
+  const body: any = {
+    expected_version: expectedVersion,
+    accept_orders: acceptOrders
+  }
+  return apiPatch('/provider-profile/me/', body, 'faceto-accept-orders-' + Date.now().toString()).then((result: HttpResult) => {
+    if (result.statusCode < 200 || result.statusCode >= 300 || businessCode(result.body) != 0) {
+      return { ok: false, code: 'PROVIDER_ACCEPT_ORDERS_UPDATE_FAILED', message: businessMessage(result), profile: null }
+    }
+    return { ok: true, code: 'PROVIDER_ACCEPT_ORDERS_UPDATED', message: acceptOrders ? '已开启接受新预约' : '已关闭接受新预约', profile: mapProfile(result.body) }
+  })
+}
+
 export function updateProviderProfile(draft: ProviderProfileUpdateDraft): Promise<ProviderProfileResult> {
   const submit = (avatarId: string, photoIds: string[]) => {
     const body: any = {
@@ -278,8 +317,17 @@ export function updateProviderProfile(draft: ProviderProfileUpdateDraft): Promis
       nickname: draft.nickname,
       signature: draft.signature,
       introduction: draft.introduction,
+      gender: draft.gender.length > 0 ? draft.gender : null,
+      age: draft.age > 0 ? draft.age : null,
       category_codes: draft.categoryCodes,
       tag_codes: draft.tagCodes
+    }
+    // 共享公开资料：身高/职业未填时省略，历史资料不强制补填
+    if (draft.heightCm > 0) {
+      body['height_cm'] = draft.heightCm
+    }
+    if (draft.occupation.trim().length > 0) {
+      body['occupation'] = draft.occupation.trim()
     }
     if (avatarId.length > 0) {
       body['avatar_media_id'] = avatarId

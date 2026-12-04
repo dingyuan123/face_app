@@ -18,11 +18,14 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       verified: true,
       favorited: false,
       coverLabel: '台球陪伴',
-      coverImages: [
+      coverUrls: [
         '/static/content/billiards.png',
         '/static/content/badminton.png',
         '/static/content/city.png'
-      ]
+      ],
+      coverKinds: ['image', 'image', 'image'],
+      coverPosters: ['', '', ''],
+      coverDurations: ['', '', '']
     },
     {
       id: 'feed-002',
@@ -40,11 +43,14 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       verified: true,
       favorited: false,
       coverLabel: '咖啡陪伴',
-      coverImages: [
+      coverUrls: [
         '/static/content/coffee.png',
         '/static/content/bookstore.png',
         '/static/content/city.png'
-      ]
+      ],
+      coverKinds: ['image', 'image', 'image'],
+      coverPosters: ['', '', ''],
+      coverDurations: ['', '', '']
     },
     {
       id: 'feed-003',
@@ -62,11 +68,14 @@ export function getHomeFeed(): Array<HomeFeedItem> {
       verified: true,
       favorited: false,
       coverLabel: '桌游陪玩',
-      coverImages: [
+      coverUrls: [
         '/static/content/boardgames.png',
         '/static/content/city.png',
         '/static/content/coffee.png'
-      ]
+      ],
+      coverKinds: ['image', 'image', 'image'],
+      coverPosters: ['', '', ''],
+      coverDurations: ['', '', '']
     }
   ]
 }

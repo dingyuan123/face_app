@@ -15,7 +15,15 @@
 			@change="changeTab"
 		></segment-tabs>
 
-		<scroll-view class="content-scroll" direction="vertical" :show-scrollbar="false" @scrolltolower="loadMore">
+		<scroll-view
+			class="content-scroll"
+			direction="vertical"
+			:show-scrollbar="false"
+			refresher-enabled="true"
+			:refresher-triggered="refreshing"
+			@refresherrefresh="onPullRefresh"
+			@scrolltolower="loadMore"
+		>
 			<view class="content">
 				<view v-if="selectedTab == '关注' && !sessionState.loggedIn" class="login-gate">
 					<view class="gate-icon">◎</view>
@@ -116,6 +124,7 @@
 	const rightPosts = ref<PublicMomentDetail[]>([])
 	const loading = ref(false)
 	const loadingMore = ref(false)
+	const refreshing = ref(false)
 	const hasPosts = ref(false)
 	const hasMore = ref(false)
 	const nextCursor = ref('')
@@ -172,10 +181,17 @@
 		hasPosts.value = leftPosts.value.length > 0 || rightPosts.value.length > 0
 	}
 
+	// 下拉刷新：重置游标拉第一页
+	function onPullRefresh() {
+		refreshing.value = true
+		refreshPosts()
+	}
+
 	function refreshPosts() {
 		if (selectedTab.value == '关注' && !sessionState.loggedIn) {
 			resetPosts()
 			loading.value = false
+			refreshing.value = false
 			errorText.value = ''
 			return
 		}
@@ -184,6 +200,7 @@
 		resetPosts()
 		getPublicMomentsPage(tabCode(selectedTab.value), '', 20, '', '', '').then((result: PublicMomentPageResult) => {
 			loading.value = false
+			refreshing.value = false
 			if (!result.ok) {
 				errorText.value = result.message
 				return

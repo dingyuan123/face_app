@@ -481,3 +481,110 @@ iOS 端 Apple 登录接入：登录页「通过 Apple 登录」由占位改为�
 
 
 服务者视频动态功能对接：按 OpenAPI 2026-11-28 更新（`POST /media/uploads/` 新增用途 `MOMENT_VIDEO`（服务端校验 MP4 结构/时长）；`MomentInputRequest` 支持 `type: IMAGE_TEXT|VIDEO`、视频动态仅 1 个 MP4 且**必须提供独立图片封面** `cover_media_id`）完成视频动态闭环——1) `provider-moments-api.uts`：`uploadMomentMedia` 支持用途参数（MOMENT_IMAGE/MOMENT_VIDEO），动态映射增加 type/type_text/videoUrl（按 media content_type 识别）/coverMediaId；`saveProviderMoment` 按类型分流——图文沿用 1-9 图+首图封面，视频走“封面上传（未更换时沿用原 coverMediaId）→视频上传（purpose=MOMENT_VIDEO）→type=VIDEO+cover_media_id”流程，创建/修改/发布接口均带版本与幂等键。2) 发布页 `pages/moment/publish.uvue` 新增“图文动态/视频动态”类型切换：视频模式支持选择视频（相册/拍摄，MP4 60 秒内，预览可播放）+**必选图片封面**（预览/移除），提交校验“视频与封面必填”；编辑动态按类型回显（视频动态载入视频预览与原封面）。3) 展示端：动态列表卡片视频动态加“▶ 视频”角标（详情页已有完整视频播放/静音控制，直接复用）；服务者动态管理列表加“视频”类型角标。共享类型 2 个扩展 + Mock 构造点全量补字段。括号平衡、UVue 样式约束扫描、类型构造点核查（chooseVideo 返回 tempFilePath 已核对官方类型）和 `git diff --check` 通过。Android 真机待验证：发布视频动态（选视频→选封面→发布）、列表角标与详情视频播放、编辑视频动态回显与更换、图文动态不受影响。
+
+
+发布动态上传反馈与媒体资源复用优化：用户反馈“上传过程无提示；发布失败重试时所有素材被重复上传”。修复——1) **复用规则**：`uploadMomentMediaIds` 改为“只要该位置已有成功上传的 media_id 就直接复用”（不再区分本地路径/远程地址；只有无 id 的远程地址才报失效提示），新增预上传接口 `uploadProviderMomentDraftMedia`（图片/视频/封面一次性补齐，返回 media_ids 与 cover_media_id）；2) **上传结果写回页面状态**：发布页保存流程改为两步——第一步“正在上传素材…”预上传，成功后立即把 media_id/coverMediaId 写回页面状态（图片数组逐项对应、视频取首个、封面独立记录），之后**保存草稿/发布失败重试都不会再重复上传**，仅提交业务数据；第二步按目标显示“正在发布动态…/正在保存草稿…”调创建/修改/发布接口；3) 新增 `MomentDraftUploadResult` 共享类型 + container 单入口（测试账号 Mock 返回模拟 media_id，同样走复用逻辑）。未更换媒体时的编辑保存同理复用原 id。括号平衡、UVue 样式约束扫描、导入导出交叉检查和 `git diff --check` 通过。Android 真机待验证：上传过程显示“正在上传素材…”、发布失败后重试不重复上传（抓包/日志确认只传新增素材）、更换媒体后仅上传新素材、图文/视频/封面均复用正确。
+
+
+发布动态绑定内容分类（后端新增必填限制）：后端要求动态必须绑定 `GET /api/v1/moment-options/categories/` 返回的内容分类代码（`MomentInputRequest.category_code` 必填）。同步实现——1) 发布页设置卡片新增“内容分类”行（标注“必选”，未选显示占位提示），点击弹出分类选择面板（复用挂载服务选择面板样式，按接口返回的分类列表选择，已选项高亮，加载中/空态齐全）；2) 保存/发布前置校验“请选择动态内容分类”，草稿与发布均携带 `category_code`；3) 编辑动态按 `category_code` 回显分类中文名（打开分类面板时用分类列表补中文映射）；4) 共享类型 `ProviderMomentDraftInput`/`ProviderMomentManageItem` 增加分类字段，`provider-moments-api` 映射 category_code/category（名称）并写入创建/修改请求体，Mock 构造点全量补字段。括号平衡、UVue 样式约束扫描、类型构造点核查和 `git diff --check` 通过。Android 真机待验证：发布页分类行展示与选择、未选分类拦截提示、草稿/发布携带 category_code（后端校验通过）、编辑动态分类回显正确。
+
+
+动态视频自动播放修复：用户反馈“查看动态时视频没办法自动播放”。`pages/moment/detail.uvue` 的 video 虽带 `:autoplay="true"`，但仅依赖组件自动播放在部分平台/机型不触发（元素随上下滑动 v-if 重建尤其明显）。修复：新增 `playCurrentVideo()`——在**打开动态/加载完成**（applyNeighbors）与**上下滑动切换动态**（onMomentChange）后，等元素挂载 120ms 显式调用 VideoContext.play() 兜底自动播放（静音态满足移动端自动播放限制，声音开关沿用现有 toggleSound）；带索引守卫，滑动期间切换目标不误播旧视频；自动播放后手动点击暂停/播放不受影响。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 真机待验证：打开视频动态立即自动播放（静音）、上下滑动到视频动态自动播放、图文动态不受影响、点击暂停后再滑走滑回恢复自动播放。
+
+
+动态视频真机不播放排查与修复：代码复核发现两处问题——1) 自动播放时机不可靠：原实现依赖 `:autoplay` 属性 + 挂载后 120ms 延时 `VideoContext.play()`，真机上播放器尚未就绪时该 play() 调用会被静默丢弃；改为监听 **`@loadedmetadata`（播放器就绪时机）** 再拉起播放为主路径（未被用户手动暂停即播），延时 play() 兜底加长至 300ms 并保留；2) 手动点击语义错误：视频未播时首次点击走的是“暂停”分支（对未播放视频无效），看起来像点了没反应；`paused` 状态改为仅由用户点击维护（撤销 @pause 回写，避免 releaseVideo.stop() 触发的 pause 事件误翻转意图导致自动播放被跳过）。另新增 `@error` 诊断日志（视频加载失败会打印详情，便于区分签名 URL 过期/格式/网络问题）。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 真机待验证：打开视频动态自动播放、滑动切换自动播放、首次点击即暂停/再点即播；若仍不播需回传控制台 `moment video error` 日志定位（URL 过期/格式/网络）。
+
+
+动态视频“无日志不播放”根因修复：用户反馈真机不播放且控制台无任何视频日志（连 moment video error 都没有）——无 error 说明 video 元素根本没渲染，即 `videoUrl` 未被识别出来，页面一直显示的是封面图分支。原视频识别只判断 `content_type.startsWith('video/')`，而后端媒体摘要还提供规范化 `media_type: IMAGE|VIDEO` 与 `purpose: MOMENT_VIDEO`，MIME 不是 video/* 前缀时就会漏识别。修复：`moments-api.mapMoment` 与 `provider-moments-api.mapMoment` 改为**三重判定**（media_type == VIDEO 或 content_type 为 video/* 或 purpose == MOMENT_VIDEO）识别视频并取其可播放地址；详情页播放链路补全量排障日志——`moment video state`（是否识别到视频地址）、`moment video ready, playing`（播放器就绪并拉起播放）、`moment video error`（加载失败详情）。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 真机待验证：视频动态识别出视频并自动播放；若仍异常按日志三段定位（no-video=接口数据/映射问题；ready 后不播=播放器问题；error=URL/格式/网络）。
+
+
+动态视频不播放根因二（明文 HTTP 媒体地址）：用户回传日志显示 `moment video state ... has-video, http://dev.vibeapi.top/api/v1/media/display/...`——视频地址已被识别，但后端经代理生成的签名媒体地址是 **http 明文**，Android 真机默认禁用明文流量，播放器请求被卡住且不触发 error/loadedmetadata（与“没有日志”现象吻合）。修复：全服务层媒体地址解析统一增加“**与 API 同源的 http 地址升级 https**”规则（API 域名本身支持 TLS，全部业务请求就是 https；非同源/局域网 http 不受影响）——覆盖 moments/provider-moments/provider-public/provider-business/home/chat/news/share/search/company/identity 共 11 个模块的 mediaUrl/absoluteUrl；同时补 news-api 缺失的 API_CONFIG 导入。括号平衡、导入核对（引用 API_CONFIG 的文件均含导入）和 `git diff --check` 通过。Android 真机待验证：日志中视频地址变为 https:// 且随后出现 `moment video ready, playing` 并自动播放。
+
+
+iOS 视频不播放加固（跨平台播放时序差异）：用户反馈“Android 已可播放（加载偏慢），iOS 仍不播”。iOS 播放器就绪时序比 Android 慢且就绪事件到达不稳定，单次延时 play() 容易被丢弃。加固：1) **多档重试拉起**——0/300/800/1500/2500ms 多批调用 VideoContext.play()，直到 @play 真正触发（`moment video playing` 日志为成功标志）；`@loadedmetadata` 就绪后也接入同一重试链；用户手动暂停/切换动态后旧批次自动作废（token 机制），不会误播；2) **点击语义按真实播放状态判断**——新增 playing 状态（@play 更新），未播放时点击即“开始播放”（iOS 首次点击体验修复），播放中点击即暂停；3) 排障日志覆盖全链路：`moment video state`（识别）→ `moment video ready`（就绪）→ `moment video play attempt <ms>`（每次拉起）→ `moment video playing`（真正播放）→ `moment video error`（失败）。括号平衡和 `git diff --check` 通过。Android 真机待回归（应仍可播）；iOS 待验证，若仍不播需回传上述日志序列（区分：无 ready=事件缺失；有 attempts 无 playing=播放器拒绝，需结合 error 与视频编码格式判断，后端仅校验 MP4 结构未约束编码）。
+
+
+iOS 视频播放二次加固（延迟挂载+全新播放器实例）：用户反馈多档重试后 iOS 仍不播，提出“等加载完/延时后用函数操作播放”。实现更彻底的延迟方案——1) **视频元素延迟挂载**：切换动态/加载完成先卸下视频元素（videoMountIndex=-1），等 350ms 转场与渲染稳定后再创建全新 `<video>`（自带 autoplay），随后走多档重试拉起；iOS 对“转场期间创建的视频”不会自动播放，延后创建是可靠做法；2) **播放器实例强制重建**：元素重建时清空 VideoContext 缓存（旧实例绑定已卸载元素，在 iOS 上是死句柄），挂载后统一重建；3) 播放链路日志新增 `moment video mount`（挂载时机）。括号平衡和 `git diff --check` 通过。Android 待回归；iOS 待验证——若重试 attempt 全部打出仍无 playing 且无 error，需考虑视频编码不被 iOS 解码（后端仅校验 MP4 结构未限编码，需约束 H.264/AAC 或转码），届时请回传完整 moment video 日志序列。
+
+
+iOS 视频播放三次加固（重试窗口延长至 12s）：iOS 日志显示挂载、https 地址、全部拉起尝试均正常（moment video mount/state/attempt 0~2500 打出），但无 `moment video ready`（loadedmetadata 未触发）、无 playing、无 error——iOS 元数据就绪晚于重试窗口（安卓“加载慢”佐证媒体加载本身偏慢），也可能加载完后 autoplay 不被 iOS 播放器执行。按用户“等加载完/等一段时间后用函数操作播放”的思路，重试窗口从 2.5s 延长到 **12s**（0/300/800/1500/2500/4000/6000/9000/12000ms），加载完成后必有一次函数 play() 拉起；窗口耗尽打 `moment video attempts exhausted` 标记是否已播。括号平衡和 `git diff --check` 通过。iOS 待验证：若 12s 内播放=加载时序问题已解；若 attempts exhausted 仍 not-playing 且全程无 ready/error=大概率视频编码 iOS 不解（后端仅校验 MP4 结构未限编码），需后端约束 H.264/AAC 或转码，届时出后端配合说明。
+
+
+iOS 视频不播放结论（测试文件编码不兼容）：12s 窗口 9 次函数拉起全部执行后 `attempts exhausted, still-not-playing`，且全程无 loadedmetadata（ready）/无 error——客户端链路（识别/https/延迟挂载/函数拉起）已全部验证正常。结合测试视频来源（豆包 AI 生成+小程序去水印二次处理），判定为**视频编码/封装不被 iOS AVPlayer 解码**（此类工具常输出 AV1/非常规 HEVC，或 moov 原子在文件尾导致需整文件下载才能起播；安卓解码能力强+容忍度高所以“能播但慢”）。已产出 `docs/动态视频编码-后端配合说明.md`：后端上传侧约束 H.264+AAC、moov faststart 前置（同时改善加载慢），或服务端转码；验收标准含 iPhone 相机拍摄视频直传可播。客户端无需再改；验证方式：用 iPhone 相机拍一段上传，iOS 若可播即证实是文件编码问题。
+
+
+iOS 视频四诊（全新句柄仍无效→基座/运行时层）：新日志显示每次拉起都创建了全新 VideoContext（moment video context created ×9），iPhone 相机 H.264 视频同样失败，且依旧全程无 loadedmetadata/play/error——死句柄假设也被排除，iOS 上 video 元素处于“完全惰性”状态（不加载、不报错）。按项目既有教训（web-view 踩坑结论：组件静默失效/无任何报错 → 优先怀疑自定义调试基座过旧，见 DECISIONS.md），判定当前 iOS 自定义基座的运行时与最新 HBuilderX/uni-app x 组件不匹配的可能性最高：**需用当前 HBuilderX 重新制作 iOS 自定义基座**后复验。同时新增元素布局诊断：挂载后 500ms 用 SelectorQuery 查询视频元素矩形并打 `moment video rect` 日志——0/空=元素未真正渲染（布局问题），正常=运行时/基座问题，可二分定位。括号平衡和 `git diff --check` 通过。iOS 待复验顺序：1) 重新制作 iOS 自定义基座再测；2) 回传 moment video rect 日志辅助定位。
+
+
+iOS 视频终局定位（签名地址 40 秒即失效 + 属性回归）：新日志两类证据——1) `Invalid prop: autoplay/loop Expected Boolean, got String`：上一轮为“静态属性”改动传了字符串，布尔 prop 被组件拒绝、autoplay 被整体丢弃（本次已改回 `:autoplay="true"`/`:loop="true"` 布尔绑定）；2) **签名地址有效期**：日志视频地址 `expires=1795851636`（07:40:36 UTC），测试发生在 07:39:56，**仅剩 40 秒**；4 分钟后 curl 同地址返回 **410 Gone**。链路：签名 TTL≈5 分钟且从数据生成起算，用户看到时窗口很短 + iOS 流式加载慢（多次分段请求）→ 加载中途地址过期 410 → 永远无 loadedmetadata/无 error；安卓一次性下载赶在窗口内 → 能播但慢；发布预览是本地文件无签名时效 → 能播。修复：客户端**播放前自动续签**——解析地址 `expires`，剩余 <120 秒先重拉动态详情换新签名地址（`moment video url window/refreshed` 日志）再挂载播放，给 iOS 完整有效期窗口。后端治本（display_url 有效期 ≥30 分钟/续签接口 + faststart/转码）已写入 `docs/动态视频编码-后端配合说明.md` 第四节。括号平衡和 `git diff --check` 通过。iOS 待复验：打开视频动态应出现 `url window refreshing/fresh` → `ready` → `playing` 并播放。
+
+
+接口文档比对（后端媒体优化配合完成确认）：与 2026-11-27 版 OpenAPI 全量 diff，变动只有一处——`MediaAssetResponse`/`MediaAssetSummary` 新增 `video_codec`、`audio_codec`、`is_faststart`（moov 是否前置）三个元数据字段并进入 required。确认后端已落实 faststart 与编码探测/约束；签名有效期延长属运行时配置（schema 描述未变，无法从文档确认），客户端“播放前自动续签”兜底继续保留并可顺带验证。客户端配合：`moments-api`/`provider-moments-api` 识别到视频时新增 `moment video meta` 诊断日志（打印视频编码/音频编码/faststart 状态，理想组合 H.264+AAC+faststart），其余映射不受影响（新字段为附加信息）。括号平衡和 `git diff --check` 通过。iOS 待复验：日志确认 meta 为 H.264/AAC/faststart、url window 为 fresh（TTL 已延长），随后 ready/playing 正常播放。
+
+
+iOS 视频播放成功（最后一环：封面层遮挡修复）：新日志显示 `moment video meta H264 AAC faststart`（后端处理到位）、`url window fresh`（TTL 已延长）、`rect 390x797` 正常、`moment video playing ×4`——**iOS 已真正开始播放**（用户确认有播放迹象），后端 faststart/编码/有效期配合 + 客户端续签/延迟挂载/多点拉起全链路生效。遗留视觉问题：“只看见被封面挡住的画面”——iOS 上 video 组件的 `poster` 属性会把海报层一直盖在播放画面上。修复：移除 `:poster`，改为**可控封面覆盖层**——独立 image 层压在视频上方（video-area 内 absolute），`@play` 真正开始播放时隐藏（coverHidden）露出视频帧；用户暂停时保持隐藏（显示暂停帧）；切换动态/重新挂载时复位显示新封面（加载期不黑屏）。括号平衡和 `git diff --check` 通过。iOS 待最终复验：封面在起播瞬间消失、视频画面正常展示、暂停帧可见、上下滑动封面/画面切换正常；Android 回归不受影响。
+
+
+视频上下滑动切换加载慢优化（前后预加载+缓冲保留）：用户反馈播放已正常但加载慢，尤其上下滑动切换时观感差。客户端优化——1) **前后动态视频预加载**：三页缓冲窗内（上一条/当前/下一条）的视频元素常驻挂载并提前加载缓冲，当前项仍走“延迟挂载+自动播放”链路（iOS 修复不回退），滑到下一条时数据已缓冲、显著减少等待；2) **切换不再释放播放器**：滑走只暂停（pauseVideoAt）不 stop/销毁，保留已缓冲数据，往回滑同样秒开；3) 封面层覆盖预加载项，滑到后仍由播放事件揭开，观感一致。注意：加载速度的治本仍在后端——媒体存储切 OSS/CDN 或转码降低码率（此前文档已提，本次再次确认为观感瓶颈）。括号平衡和 `git diff --check` 通过。Android/iOS 待验证：上下滑动切换的等待明显缩短、往回滑秒开、播放/暂停/封面行为不回退。
+
+
+动态详情页音量/评论图标替换：用户提供 4 枚设计图标（原声♪、静音、有声音、评论气泡），存入 `static/moments/`（icon-sound-original/icon-muted/icon-sound-on/icon-comment）。替换映射——1) 评论操作项 ♧ → 评论气泡图标；2) “原声”操作项与底部声音提示按钮的图标改为**状态图标**（静音=叉号喇叭，有声音=声波喇叭），点击切换即时反映状态；3) 底部“默认静音·点击开启声音”提示条左侧加**原声♪**标识图标。原字符图标全部移除，尺寸 44rpx（操作栏）/28-30rpx（提示条）。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 真机待验证：评论/原声/静音/有声音四个位置图标显示正确、点击声音切换图标随状态变化。
+
+
+首页卡片媒体墙组件化改造（图片/视频混排+3~5 格布局）：后端 recent_photo_media 现为图片/视频混排，原实现把视频地址当图片渲染且只有“1大+2小+ +N”单一布局。按用户确认的方案完成——1) **封装 `components/cover-grid.uvue` 媒体墙组件**：平行字符串数组 props（urls/kinds/posters/durations），纯展示、布局自适应，首页卡片只传数据；2) **数据层**：`HomeFeedItem.coverImages` 升级为 coverUrls/coverKinds/coverPosters/coverDurations 四元组，`home-api` 按 media_type/content_type/purpose 识别视频与图片（同源 http→https 规则沿用），最多取 5 条、不足 3 条用占位瓦片补齐；旧缓存（coverImages）容错按纯图片解析；3) **布局**：3 张=1大+2小、4 张=1大+3小、**5 张=上排 2 大+下排 3 小**（用户指定），全量展示不再 +N 折叠；4) **视频瓦片**：有 poster_url 显示真实封面+▶+时长角标，无则深色渐变瓦片+▶+时长（duration_seconds 格式化 m:ss）；5) 图片加载失败回退 app-image 默认占位；点击封面区仍进服务者主页。Mock 构造点全量迁移。**后端配合**：MediaAssetSummary 为视频补 `poster_url`（首帧签名地址）已在 `docs/动态视频编码-后端配合说明.md` 第五节登记，前端已预留兼容（有字段即用）。括号平衡、UVue 样式约束扫描、构造点核查和 `git diff --check` 通过。Android 真机待验证：3/4/5 张布局、视频瓦片标识与时长、不足 3 张占位、点击进服务者主页、收藏等既有功能不回退。
+
+
+首页媒体墙布局按用户反馈修正：5 张布局从“上排 2 大+下排 3 小”改为**左侧 2 大（上下排列）+ 右侧 3 小（上下排列）**；媒体瓦片**去圆角、去间隙**，整块图片区域占满铺满（组件容器 100% 高度贴合卡片媒体区，无内边距）。3/4 张布局保持“左 1 大+右侧 2/3 小竖排”，同样去圆角铺满。括号平衡和 `git diff --check` 通过。Android 真机待验证：5 张左右分栏效果、无圆角无缝铺满、3/4 张布局一致。
+
+
+首页媒体墙瓦片间加白色分隔线：按用户反馈铺满无缝效果不佳，改为每个瓦片 1px 白色描边——相邻瓦片之间合计 **2px 白色分隔线**（用户要求的“相领媒体之间 2px 白边”），铺满布局不变。括号平衡和 `git diff --check` 通过。Android 真机待验证：3/4/5 张布局瓦片间均有 2px 白线、视觉整齐。
+
+
+首页媒体墙分隔线改为“仅内部”：用户要求只有相邻瓦片之间有 2px 白线、外边缘不出现白边。实现方式改为**白色容器底 + 瓦片几何留缝**（去掉瓦片描边）——竖排中非最后一张高度减 2px、左列宽度减 2px，缝隙处露出容器白底形成 2px 分隔线；外边缘瓦片完全贴边无白线。括号平衡和 `git diff --check` 通过。Android 真机待验证：3/4/5 张布局内部均有 2px 白线、外边缘无白边。
+
+
+动态详情滑动切换“弹回当前动态”bug 修复：用户反馈滑到下一条后过一会儿像重新加载，出现切换动画并跳回当前动态。根因——滑到窗口边界时 `loadBoundaryNeighbors` 拉取新三元组后**整体重建数组**（如 [A,B,C]→[B,C,D]），当前动态下标 2→1 变化，swiper 的 `:current` 跟着跳变产生一次切换动画并回到当前动态；随后 `mountCurrentVideo` 又重挂视频，叠加“重新加载”观感。修复——边界加载改为**增量合并**：向后（滑到末条）= 数组末尾**追加**下一条，当前下标不变、swiper 零跳动、视频封面均不重建；向前（滑到首条）= 数组**前插**上一条并下标 +1，用 `:key` **静默重建 swiper**（直接定位当前项，不播切换动画）后再挂载视频。首屏打开仍走原 applyNeighbors 全量窗口逻辑不受影响。括号平衡和 `git diff --check` 通过。Android/iOS 待验证：连续上下滑动无跳动/重载动画、边界加载后仍能继续滑、点赞/评论/视频播放不回退。
+
+
+发布动态视频封面改为选填（后端自动截取）：后端已支持自动截取视频画面作封面，解除前端强制封面限制——1) 发布页封面区文案改为“视频封面（选填）/不选封面将自动截取视频画面作为封面”，提交校验仅要求视频本体（封面可不传）；2) `provider-moments-api` 去掉“封面缺失即失败”的两处拦截（预上传/保存），未提供封面时 `cover_media_id` 置空交后端自动截取，提供封面仍按原逻辑上传并显式传入；3) 编辑回显不变（有原封面可更换/保留）。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 真机待验证：不选封面直接发布成功且列表/详情显示后端截取的封面、选封面时使用自定义封面、图文动态不受影响。
+
+
+视频封面“选填”改造遗留 bug 修复（用户反馈不选封面仍走上传封面流程导致发布失败）：仔细复查证实用户判断正确，封面改参数可选后有两处业务逻辑未同步——1) `resolveCoverMediaId` 在未选封面（coverMediaId/coverMediaPath 均为空）时**仍发起空路径的封面上传请求**，uploadFile 空路径失败导致整条预上传链路中断/卡在“正在上传素材…”，视频动态发布失败；已补空路径守卫：未选封面直接返回空串，**完全不发起封面上传**。2) 请求体 `cover_media_id` 无封面时传了**空字符串**（后端字段 minLength=1 会校验失败），已改为 `null`（后端自动截取封面）。另清理两处调试 console.log。复核发布全链路：校验（仅视频本体必填）→ 预上传（仅视频，封面按需）→ 写回 media_id → 创建/修改（cover_media_id 有则传无则 null），Mock 路径空封面返回空串不拦截。括号平衡和 `git diff --check` 通过。Android 真机待验证：不选封面发布视频动态成功、封面为后端自动截取画面、选封面时用自定义封面、无任何“上传封面”请求发出（日志/抓包确认）。
+
+
+cover-grid 渐变语法编译警告修复：`linear-gradient(135deg, ...)` 角度写法不被 uni-app x CSS 编译器支持（WARNING: Invalid linear-gradient value: 135deg），改为项目通用的关键字方向写法 `linear-gradient(to bottom right, ...)`；全项目扫描确认无其它角度写法渐变残留。`git diff --check` 通过。Android 待回归编译零警告、视频占位瓦片渐变显示正常。
+
+
+视频无法播放最终定位（HTTP Range 未实现）：用户给定新域名媒体地址，curl 实测——带 `Range: bytes=0-1023` 返回 **HTTP 200 全量文件**而非 206（响应头 accept-ranges: bytes 声明了但未实现）；其余检查正常（签名有效期剩余 27 分钟、video/mp4、faststart ftyp→moov→mdat 已前置）。结论：iOS AVPlayer 强依赖 206 分段响应，Range 被忽略→永远卡加载（无就绪无报错）；安卓容忍全量下载→能播但慢。此前 iOS 不播与换域名复发同因。已产出后端修复要求（OSS/CDN 或 nginx X-Accel-Redirect 或 Django FileResponse，验收=curl Range 返回 206+content-range）写入 `docs/动态视频编码-后端配合说明.md` 第六节。客户端无需改动，待后端修复后 iOS 恢复且加载提速。
+
+
+微信/Apple 登录“绑定手机号完成前不计入登录状态”改造：按用户要求，第三方登录返回 requires_phone_binding 时绑定流程未完成不得计入已登录。实现——1) `auth-api.parseLoginResponse` 新增 defer 模式：微信/Apple 登录命中“需绑定手机号”时**不调用 setAuthSession（loggedIn 保持 false、不持久化会话）**，仅把 access/refresh 令牌暂存到内存级 pendingBinding 变量（不落存储，杀进程即失效），置 requiresPhoneBinding 标志并返回 `PHONE_BINDING_REQUIRED` 结果（提示“请先绑定手机号完成登录”）；2) 微信/Apple 登录成功回调对该结果直接返回，**跳过 syncSessionFromApi 身份同步**，页面据标志跳转绑定手机号页（此时仍为游客态）；3) `bindPhoneNumber` 在登录态未建立时使用**暂存临时令牌**调用 /users/me/phone-binding/，绑定响应经 parseLoginResponse 正常落完整登录态（后端返回新令牌）并自动清空暂存；4) 正常登录（验证码/密码/已绑手机号的第三方）不受影响，归因 referral_context 保留到绑定完成时随绑定请求提交后清理。放弃绑定返回上一页=保持未登录，符合“流程不走完不计入登录”。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 待验证：微信/Apple 新账号登录后未绑定手机号时个人中心为未登录态、绑定成功后才登录、绑定中断/返回仍为游客、已绑定账号直接登录无感。
+
+
+微信/Apple 登录“授权成功无反应”修复：用户点击 Apple 登录授权成功后页面无任何反应。根因——上一轮“绑定完成前不计入登录态”改造中，`auth-api.parseLoginResponse` 的 defer 分支引用了 `sessionState.requiresPhoneBinding = true`，但 **auth-api 并未导入 `sessionState`**（与项目历史同类问题一致：未定义标识符编译期未拦截、运行时抛 ReferenceError）——登录解析在回调里抛错导致外层 Promise 永不 resolve，页面 then 不执行，表现为“授权成功但无反应”。修复：auth-api 导入 `sessionState`；并在微信/Apple 登录解析后补 `third-party login parsed` 诊断日志（输出结果码与绑定标志），同类问题以后一眼定位。括号平衡和 `git diff --check` 通过。Android/iOS 待验证：Apple/微信登录未绑手机号→提示并进入绑定页、已绑→直接登录，日志出现 third-party login parsed。
+
+
+强制注销流程调整为“联系客服人工处理”：联调确认后端仅有后台管理员强制注销接口、App 端用户自助强制注销接口不存在（此前探测 404 已预警）。按双方协商结论修改 `pages/account/deletion-check.uvue`——点击“强制注销”不再走任何注销接口，改为弹窗提示“强制注销需联系客服人工处理”（保留注销后果说明），按钮为「联系客服处理 / 暂不注销」，联系客服进入客服帮助页由人工核实处理；移除原二次确认后调用强制注销接口的整段逻辑与临时状态；同步删除 App 端废弃的强制注销接口封装（account-api FORCE_DELETION_PATH/forceConfirmAccountDeletion、container 包装），全项目无残留引用；`docs/账号注销-后端接口需求.md` 追加变更记录（原第 4 节约定作废，后台管理员强制注销不变）。括号平衡、导入清理和 `git diff --check` 通过。Android 待验证：未满足条件页点“强制注销”弹客服引导、联系客服进帮助页、暂不注销关闭弹窗、正常注销流程（条件满足→验证→注销）不受影响。
+
+
+首次安装启动“网络错误”弹窗定位与修复：用户反馈首次安装打开 App、隐私/协议授权窗口尚未弹出时先弹网络错误。定位——App 首启落在首页 tab，`index.onLoad` 检测到未同意协议会 `reLaunch` 到协议同意页，但 **`index.onShow` 的 `refreshFeed()` 同时已发起首页/类目网络请求**；转场卸载页面中断在途请求 → api-client 按 statusCode=0 映射为“网络连接失败，请稍后重试”→ 首页失败回调以 error 图标弹出（首装无缓存走 `result.message` 分支）→ 表现为“授权弹窗还没出来就先弹网络错误”。二次启动已同意协议、无转场中断、请求正常，故仅首次安装出现。修复：`refreshFeed()` 入口增加协议守卫——`isAgreementAccepted()` 为 false 时直接返回、**不发起任何网络请求**（缓存渲染仍可用）；同意协议后再进入首页正常加载。真实网络故障的错误提示保留不误伤。括号平衡和 `git diff --check` 通过。Android/iOS 待验证：首装启动→协议弹窗前无任何网络错误提示；同意后首页正常加载；断网时仍能看到真实的网络错误提示。
+
+
+一级 Tab 四页补齐下拉刷新与上拉加载：核查现状——首页有 loadMore 但挂在页面级 onReachBottom（页面内容在内嵌 scroll-view 中滚动，**实际不会触发**，上拉加载等于失效）；动态页已有 scrolltolower 上拉加载 ✓；资讯、消息两页两者皆无。统一改造（scroll-view 原生 refresher 能力已核对 UniApp x 文档支持 refresher-enabled/refresher-triggered/@refresherrefresh）——1) **下拉刷新（四页全加）**：下拉触发 onPullRefresh→重新拉第一页，指示器随数据返回收起（含各页早退路径，防转圈不收）；2) **上拉加载**：首页 scroll-view 增加 @scrolltolower=loadMore（修复失效的上拉）；动态页保持；资讯页新增按页码翻页（满页视为还有更多、追加按 id 去重、切换分类重置）；消息页新增游标翻页（nextCursor/hasMore、追加按 conversationId 去重）；3) 资讯/消息补“加载中/没有更多”底部状态。括号平衡、UVue 样式约束扫描、数组 computed 禁令检查和 `git diff --check` 通过。Android 真机待验证：四页下拉刷新指示与数据更新、首页/资讯/消息上拉加载更多、到底显示“没有更多”、动态页不回退。
+
+
+“我的”页编辑资料按身份分流：原“编辑资料”按钮固定进入普通用户编辑页。改为按身份进入对应编辑页——服务者（`applicationStatus == 'approved'`，判定与页面“服务者身份”标签一致，贯彻“身份选择不等于服务者权限”）进入 `/pages/provider/profile` 服务者资料编辑页；其余（普通用户/审核中/被拒/未提交）进入 `/pages/profile/edit` 用户资料编辑页。路由常量复用 route-guard 的 PROVIDER_PROFILE_ROUTE/PROFILE_EDIT_ROUTE。括号平衡和 `git diff --check` 通过。Android 待验证：服务者账号点编辑资料进服务者编辑页、普通用户进用户编辑页、审核中/被拒账号进用户编辑页。
+
+
+服务者编辑页头部文字改接口数据：`pages/provider/profile.uvue` 头部“台球助教 · 泸州江阳区”为硬编码 Mock 文案。改为接口数据——1) 昵称继续用资料接口 `nickname`（已绑定）；2) 类目中文取 `ProviderProfileResponse.categories[].name`（`ProviderProfileData` 新增 `categoryLabel`，`provider-business-api.mapProfile` 映射，多类目用“ / ”连接）；3) 城市取**已生效的公开服务者资料**（`GET /providers/{user_public_id}/` 的 `city`，进入页面随资料一并拉取，加载失败优雅降级），资料接口未返回类目中文时用公开资料 `categoryLabel` 兜底；4) 摘要行改为 `providerMetaText()` 拼装“类目 · 城市”，无数据时显示“完善资料后展示类目与城市”。括号平衡、构造点核查、UVue 样式约束扫描和 `git diff --check` 通过。Android 待验证：编辑页头部显示真实昵称+真实类目+真实城市、无数据时占位提示、昵称/类目修改保存后回显正确。
+
+
+会员中心图标替换（设计稿 4 枚）：按用户“从上到下”顺序存入 `static/membership/`——1) 会员卡皇冠 ♛ → icon-crown（图标自带金色圆环徽章，原半透明圆形容器改为透明承托避免双圆环）；2) 权益列表字符图标 ♧/券/✦ → 设计稿金色图标（语义映射：客服=耳机、优惠券=百分比券、其他/折扣=星光），benefitIcon 返回图片路径，尺寸 40rpx。括号平衡、UVue 样式约束扫描和 `git diff --check` 通过。Android 待验证：会员卡皇冠徽章显示、三个权益图标按语义显示、深色/浅色背景上清晰。
+
+下单改"开始时间+时长"模式与服务者接单开关（后端排期/下单改造配合）：后端下单从"多时段 slot"改为"开始时间+预约时长"，并新增服务者接单开关，前端三块同步完成——1) **确认订单页交互改造**：时段选择弹层整体移除，改为"开始时间"整点横滑选择（08:00-22:00）+"预约时长"横滑选择（1-6 小时）+时间区间摘要行；选择服务→选开始时间→选时长→下单，价格按"每小时价×小时数"展示。数据层 `BookingDraft` 的 selectedSlotId/selectedSlotVersion 替换为 startAt/durationMinutes，`buildStartAt` 生成带本地时区偏移的 ISO8601 时间。2) **报价/创建订单接口改造**：`POST /orders/quotes/` 改传 service_id+start_at+duration_minutes（60 分钟倍数）+coupon_no?+location_selection_token?，不再传 slot_id；`POST /orders/` 改传 service_id/start_at/duration_minutes/expected_service_version/location_selection_token/coupon_no?/note，去掉 slot_id/expected_slot_version，创建请求携带幂等键防重复提交；报价响应新增 booking_mode/start_at/end_at/duration_minutes 映射，报价成功后以服务端 duration_minutes 校准本地选择。错误文案按后端新错误码映射：PROVIDER_NOT_ACCEPTING_ORDERS→"服务者当前不接受新预约"、ORDER_INVALID(start_at)→"该时间段已有预约"、ORDER_VERSION_CONFLICT→"服务信息已更新，请刷新后重试"。3) **订单详情/列表新旧格式兼容**：schedule_slot 新版含 booking_mode/start_at/end_at/duration_minutes，旧版含 slot_id/slot_ids，`scheduleDurationLabel` 新版取 duration_minutes（整小时显示"N 小时"）旧版回退服务时长，时间显示两种格式均兼容。4) **服务者接单开关**：工作台"服务者资料"卡片下方新增"接受新预约"开关行（开关样式与设置页一致），状态来自 `GET /provider-profile/me/` 的 accept_orders（ProviderProfileData 新增 acceptOrders 字段）；点击开关弹**二次确认弹窗**（文案含"关闭后不影响已有订单，仅新用户无法下单，可随时重新开启"，按钮 暂不开启/暂不关闭+确认），确认后 `PATCH /provider-profile/me/` 携带 expected_version+accept_orders，成功本地刷新开关状态+toast，失败 toast（版本冲突提示"服务信息已更新，请刷新后重试"）并重拉资料校准版本。本期不做项已遵守：不维护小时排期、不选多 slot、不调排期日历接口、availability_mode/availability_overrides 不展示不提交。括号平衡、UVue 样式约束扫描、导入导出交叉检查（slot 相关引用清零核查）、模板标签平衡和 `git diff --check` 通过。Android 真机待验证：确认订单页选开始时间/时长、价格按时长计算、试算加载反馈、下单成功、三条错误文案；订单详情/列表新旧订单时长与时间显示；工作台开关二次确认开/关、关闭后新用户无法下单且已有订单不受影响。
+
+会员中心权益来源改为套餐配置（随套餐切换联动）：原"当前权益"仅取 `GET /membership/` 会员状态里的**已发放权益**，未开通会员时权益区为空。改为展示**所选套餐支持的权益**——1) `GET /membership/plans/` 的 `benefits`（OpenAPI 中项结构未约束）新增 `MembershipPlanBenefitData{code,name,description}` 映射，兼容字符串 code 与对象 `{code,name,title,description,status_text}` 两种形态，`MembershipPlanData` 增加 benefits 字段（Mock 构造点同步补齐）；2) 权益区展示规则：优先所选套餐的 benefits（名称/说明用接口返回值，缺失时按权益代码映射中文：优惠券/优先客服/会员折扣，图标沿用设计稿映射），**切换套餐卡片时权益即时跟随切换**；所选套餐未配置权益时回退会员状态接口的已发放权益（兜底保持原行为）；3) 加载竞态兼容：套餐列表与会员状态异步返回顺序不限，任一到达后都按当前选择重算展示权益。括号平衡、UVue 样式约束扫描、MembershipPlanData 构造点核查、模板标签平衡和 `git diff --check` 通过。Android 真机待验证：未开通会员也能看到套餐权益、切换月/季/年套餐权益随之变化、套餐无权益时回退已发放权益、购买流程与价格显示不受影响。
+
+会员中心底部栏布局优化（支付方式入页滚动+底部安全距离）：用户反馈底部固定栏过高且遮挡内容。调整——1) 「支付方式」区块（标题+余额/微信/支付宝三选项+提示文案）从底部固定栏**移入页面滚动内容**（套餐选择下方），随页面滚动；2) 底部固定栏精简为「已选套餐·时长 / 应付金额 + 开通按钮」两行，按钮高度 92→88rpx、金额字号 42→38rpx，整体明显变矮；3) 底部安全距离：滚动内容底部占位 20→240rpx 并叠加 `uni-safe-area-inset-bottom`，保证滚动到底时最后一屏内容不被固定按钮遮挡（含刘海屏安全区）。括号平衡、UVue 样式约束扫描、模板标签平衡和 `git diff --check` 通过。Android 真机待验证：支付方式在页面内随滚动、底部栏更矮更协调、滚动到底部内容完整可见不被遮挡、支付流程不受影响。
+
+用户/服务者资料新增性别·年龄·身高·职业编辑（共享公开资料 + 服务者入驻同步）：后端将 gender/age/height_cm/occupation 定为用户资料与服务者资料的共享公开字段（gender MALE/FEMALE、age 18-40、height_cm 100-250、occupation ≤50 字），入驻申请改为必填。前端四处同步完成——1) **普通用户编辑资料页**（/users/me/profile/）：原有性别/年龄保留，新增身高（数字输入）与职业（文本输入）字段；保存校验按规则（性别枚举、年龄 18-40、身高 100-250、职业 ≤50），**新建资料（version=0）四项必填、历史资料允许留空不强制补填**；提交层 height_cm/occupation 未填时省略字段（不误传 0/空串），age 未填传 null（修掉旧逻辑恒传 age 的隐患）。2) **服务者资料编辑页**（PATCH /provider-profile/me/）：基础资料新增性别（男女选择）、年龄（18-40 选择）、身高、职业四个编辑项，与用户资料同一份共享资料双向同步；校验与提交语义同上。3) **服务者入驻申请**（POST /provider-applications/、PATCH /provider-applications/me/）：申请表单个人简介后新增 性别（必填）/年龄（必填）/身高（必填）/职业（必填）四项，服务层新增 invalidSharedProfile 校验（创建与重提两条路径都拦截），提交 body 携带 gender/age/height_cm/occupation，申请回显（GET /provider-applications/me/）映射并填充四项（公开资料审核期间也回显）。4) **公开服务者资料展示**：ProviderDetail 新增 gender/heightCm/occupation（age 原有），详情页头部 meta 行展示「男/女 · N 岁 · Ncm · 职业 · 城市」；首页卡片暂不改展示（后端已返回字段，后续需要时直接取用）。Mock 构造点（mock-provider/mock-detail）与 ProviderDetail 快照构造点已全部补齐新字段。接口路由已拉取当日 OpenAPI 核对：申请查询/重提仍为 /provider-applications/me/（后端摘要中的 provider-application-me 为简写），无路由变更。括号平衡、UVue 样式约束扫描、模板标签平衡、类型构造点交叉核查和 `git diff --check` 通过。Android 真机待验证：用户编辑资料四项编辑/校验/保存回显、历史用户留空可保存、服务者资料四项编辑与用户资料同步、入驻申请四项必填校验与提交、被拒重提携带新字段、服务者详情页 meta 展示。
